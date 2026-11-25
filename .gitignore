@@ -1,4 +1,6 @@
 **/preferences.txt
+**/preferences.txt.tmp
+**/.pulse-rollback/
 **/pulse-error.log
 **/VERIFICACAO.txt
 **/INICIO-AUTOMATICO.txt

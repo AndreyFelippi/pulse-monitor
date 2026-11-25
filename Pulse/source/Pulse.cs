@@ -12,7 +12,59 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using LibreHardwareMonitor.Hardware;
 
+[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.1.0.0")]
+
 namespace PulseApp {
+ sealed class Preferences {
+  public int Offset, CpuMode, GpuMode, RamMode;
+  public int CpuAlert=85, GpuAlert=85, HotspotAlert=100, RamAlert=95;
+  public bool Alerts=true;
+  public static Preferences Load(string path) {
+   var p=new Preferences();
+   try {
+    var lines=File.ReadAllLines(path); int n;
+    if(lines.Length>1 && lines[0]=="taskbar-v1") {
+     if(int.TryParse(lines[1],out n)) p.Offset=Math.Min(0,Math.Max(-10000,n));
+     if(lines.Length>2 && lines[2]=="usage") p.CpuMode=p.GpuMode=1;
+    } else foreach(string line in lines) {
+     var pair=line.Split(new[]{'='},2); if(pair.Length!=2 || !int.TryParse(pair[1],out n)) continue;
+     switch(pair[0]) {
+      case "offset":p.Offset=Math.Min(0,Math.Max(-10000,n));break;
+      case "cpu":p.CpuMode=Math.Max(0,Math.Min(2,n));break;
+      case "gpu":p.GpuMode=Math.Max(0,Math.Min(2,n));break;
+      case "ram":p.RamMode=Math.Max(0,Math.Min(2,n));break;
+      case "alerts":p.Alerts=n!=0;break;
+      case "cpuAlert":p.CpuAlert=Math.Max(50,Math.Min(110,n));break;
+      case "gpuAlert":p.GpuAlert=Math.Max(50,Math.Min(110,n));break;
+      case "hotspotAlert":p.HotspotAlert=Math.Max(60,Math.Min(120,n));break;
+      case "ramAlert":p.RamAlert=Math.Max(50,Math.Min(100,n));break;
+     }
+    }
+   } catch {}
+   if(p.CpuMode==2 && p.GpuMode==2 && p.RamMode==2) p.RamMode=0;
+   return p;
+  }
+  public void Save(string path) {
+   string tmp=path+".tmp";
+   File.WriteAllLines(tmp,new[]{"taskbar-v2","offset="+Offset,"cpu="+CpuMode,"gpu="+GpuMode,"ram="+RamMode,"alerts="+(Alerts?1:0),"cpuAlert="+CpuAlert,"gpuAlert="+GpuAlert,"hotspotAlert="+HotspotAlert,"ramAlert="+RamAlert});
+   if(File.Exists(path)) File.Replace(tmp,path,null); else File.Move(tmp,path);
+  }
+  public int StripWidth { get { return 13+(CpuMode==2?0:65)+(GpuMode==2?0:65)+(RamMode==2?0:RamMode==1?80:65); } }
+ }
+ sealed class AlertState {
+  public bool Cpu,Gpu,Ram;
+  static bool Next(bool active,float? value,int threshold) { return value.HasValue && value.Value>=(active?threshold-2:threshold); }
+  public void Update(Reading r,Preferences p) {
+   if(!p.Alerts) { Cpu=Gpu=Ram=false; return; }
+   Cpu=Next(Cpu,r.CpuTemp,p.CpuAlert);
+   // Core and hotspot use independent limits; neither is treated as the other.
+   float? gpu=r.GpuTemp.HasValue?r.GpuTemp-p.GpuAlert:(float?)null;
+   float? hot=r.Hotspot.HasValue?r.Hotspot-p.HotspotAlert:(float?)null;
+   float? excess=gpu.HasValue && hot.HasValue?Math.Max(gpu.Value,hot.Value):gpu??hot;
+   Gpu=Next(Gpu,excess,0); Ram=Next(Ram,r.RamLoad,p.RamAlert);
+  }
+ }
  static class Program {
   public static string Root = AppDomain.CurrentDomain.BaseDirectory;
   [STAThread] static void Main(string[] args) {
@@ -135,13 +187,16 @@ namespace PulseApp {
    if(computer!=null) foreach(var h in computer.Hardware) {
     try {
      h.Update();
-     if(h.HardwareType==HardwareType.Cpu) { r.CpuName=h.Name; r.CpuTemp=Temperature(Value(h,SensorType.Temperature,"Core (Tctl/Tdie)")); }
+     if(h.HardwareType==HardwareType.Cpu) {
+      r.CpuName=h.Name; r.CpuTemp=Temperature(Value(h,SensorType.Temperature,"Core (Tctl/Tdie)") ?? Value(h,SensorType.Temperature,"CPU Package") ?? Value(h,SensorType.Temperature,"Core Max"));
+     }
      if(h.HardwareType==HardwareType.GpuAmd || h.HardwareType==HardwareType.GpuNvidia || h.HardwareType==HardwareType.GpuIntel) {
       r.GpuName=h.Name; r.GpuTemp=Temperature(Value(h,SensorType.Temperature,"GPU Core"));
       r.Hotspot=Temperature(Value(h,SensorType.Temperature,"GPU Hot Spot")); r.GpuLoad=Value(h,SensorType.Load,"GPU Core");
       r.GpuPower=Value(h,SensorType.Power,"GPU Package"); r.Fan=Value(h,SensorType.Fan,"GPU Fan");
-      r.VramUsed=Value(h,SensorType.SmallData,"GPU Memory Used") ?? Value(h,SensorType.SmallData,"D3D Dedicated Memory Used");
-      r.VramTotal=Value(h,SensorType.SmallData,"GPU Memory Total") ?? Value(h,SensorType.SmallData,"D3D Dedicated Memory Total");
+      // SmallData is MiB in LibreHardwareMonitor; the panel displays GiB.
+      r.VramUsed=(Value(h,SensorType.SmallData,"GPU Memory Used") ?? Value(h,SensorType.SmallData,"D3D Dedicated Memory Used"))/1024f;
+      r.VramTotal=(Value(h,SensorType.SmallData,"GPU Memory Total") ?? Value(h,SensorType.SmallData,"D3D Dedicated Memory Total"))/1024f;
      }
     } catch(Exception e) { r.Error=e.Message; }
    }
@@ -164,7 +219,7 @@ namespace PulseApp {
   }
   public static void TextAt(Graphics g,string s,Font f,Color c,float x,float y) { using(var b=new SolidBrush(c)) g.DrawString(s,f,b,x,y); }
   public static void TextRight(Graphics g,string s,Font f,Color c,float right,float y) { var w=g.MeasureString(s,f); TextAt(g,s,f,c,right-w.Width,y); }
-  public static Color Heat(float? t) { return t>=85 ? Color.FromArgb(255,149,135) : t>=75 ? Color.FromArgb(244,199,114) : Text; }
+  public static readonly Color Alert=Color.FromArgb(211,137,137);
   public static string Temp(float? x) { return x.HasValue ? Math.Round(x.Value)+"°C" : "—"; }
   public static string Percent(float? x) { return x.HasValue ? Math.Round(x.Value)+"%" : "—"; }
   public static void Icon(Graphics g,int kind,float x,float y,Color color) {
@@ -315,7 +370,8 @@ namespace PulseApp {
   }
  }
  sealed class Toolbar : Surface {
-  Reading reading=new Reading(); Sensors sensors; System.Threading.Timer poll; int busy; bool quitting,paused,dragging,showUsage;
+  Reading reading=new Reading(); Sensors sensors; System.Threading.Timer poll; int busy; bool quitting,paused,dragging;
+  public Preferences Options; public readonly AlertState Alerts=new AlertState();
   Point start,origin; NotifyIcon tray; Details details; ToolTip tips=new ToolTip(); Icon appIcon;
   IntPtr taskbar=IntPtr.Zero; int horizontalOffset; bool attached; string neighborInfo="";
   TaskbarWidget widget; Point widgetDragStart; int widgetDragOffset;
@@ -335,8 +391,8 @@ namespace PulseApp {
    details=new Details(this); details.Icon=appIcon;
    var menu=new ContextMenuStrip(); menu.BackColor=Style.Bg; menu.ForeColor=Style.Text; menu.ShowImageMargin=false;
    menu.Items.Add("Abrir painel",null,delegate { ToggleDetails(); });
-   var usage=new ToolStripMenuItem("Mostrar uso em vez de temperatura"); usage.CheckOnClick=true; usage.Checked=showUsage;
-   usage.CheckedChanged+=delegate { showUsage=usage.Checked; SaveSettings(); RepaintWidget(); }; menu.Items.Add(usage);
+   menu.Items.Add("Configurar indicadores e alertas…",null,delegate { OpenSettings(); });
+   menu.Items.Add("Instalar atualização…",null,delegate { InstallUpdate(); });
    var pause=new ToolStripMenuItem("Pausar leituras"); pause.CheckOnClick=true;
    pause.CheckedChanged+=delegate { paused=pause.Checked; RepaintWidget(); details.Invalidate(); }; menu.Items.Add(pause);
    menu.Items.Add("Restaurar posição na barra",null,delegate { horizontalOffset=0; DockToTaskbar(); SaveSettings(); });
@@ -372,6 +428,32 @@ namespace PulseApp {
   }
   public void WidgetCancel() { pressed=false; dragging=false; }
   void RepaintWidget() { if(widget!=null) widget.Repaint(); }
+  public void OpenSettings() {
+   details.Hide();
+   using(var settings=new SettingsDialog(Options)) {
+    settings.Icon=appIcon;
+    if(settings.ShowDialog()==DialogResult.OK) { Options=settings.Result; ApplyOptions(); SaveSettings(); }
+   }
+  }
+  void ApplyOptions() {
+   horizontalOffset=Options.Offset; Alerts.Update(reading,Options);
+   if(Width!=Options.StripWidth) {
+    if(widget!=null) { widget.Dispose(); widget=null; } attached=false; ClientSize=new Size(Options.StripWidth,38);
+   }
+   DockToTaskbar(); RepaintWidget(); details.Invalidate();
+  }
+  public void InstallUpdate() {
+   details.Hide();
+   using(var picker=new OpenFileDialog { Title="Escolha o Pulse-backup.zip da nova versão", Filter="Backup do Pulse (*.zip)|*.zip", CheckFileExists=true }) {
+    if(picker.ShowDialog()!=DialogResult.OK) return;
+    string script=Path.Combine(Program.Root,"Atualizar-Pulse.ps1");
+    if(!File.Exists(script)) { MessageBox.Show("O atualizador não foi encontrado na pasta do Pulse.","Pulse"); return; }
+    try {
+     Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),"WindowsPowerShell\\v1.0\\powershell.exe"),
+      "-NoProfile -ExecutionPolicy Bypass -File \""+script+"\" -ArchivePath \""+picker.FileName+"\"") { UseShellExecute=false, CreateNoWindow=true, WorkingDirectory=Program.Root });
+    } catch(Exception e) { MessageBox.Show("Não foi possível iniciar a atualização: "+e.Message,"Pulse"); }
+   }
+  }
   public void ToggleDetails() { if(details.Visible) details.Hide(); else OpenDetails(); }
   void OpenDetails() { PositionDetails(); details.Show(); Native.SetForegroundWindow(details.Handle); details.Activate(); details.Invalidate(); }
   void PositionDetails() { var bounds=ScreenBounds; var a=Screen.FromRectangle(bounds).WorkingArea; int x=Math.Max(a.Left,Math.Min(a.Right-details.Width,bounds.Right-details.Width)); int y=bounds.Top-details.Height-10; if(y<a.Top) y=Math.Min(a.Bottom-details.Height,bounds.Bottom+10); details.Location=new Point(x,y); }
@@ -416,13 +498,13 @@ namespace PulseApp {
    bool light=false; try { using(var k=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")) light=Convert.ToInt32(k.GetValue("SystemUsesLightTheme",0))==1; } catch {}
    BackColor=light?Color.FromArgb(240,240,240):Color.FromArgb(32,32,32);
   }
-  void LoadSettings() { try { var s=File.ReadAllLines(SettingsFile); if(s[0]=="taskbar-v1") { horizontalOffset=Math.Min(0,int.Parse(s[1])); showUsage=s.Length>2 && s[2]=="usage"; } } catch {} }
-  void SaveSettings() { try { File.WriteAllLines(SettingsFile,new[]{"taskbar-v1",horizontalOffset.ToString(),showUsage?"usage":"temperature"}); } catch {} }
+  void LoadSettings() { Options=Preferences.Load(SettingsFile); horizontalOffset=Options.Offset; ClientSize=new Size(Options.StripWidth,38); }
+  void SaveSettings() { try { Options.Offset=horizontalOffset; Options.Save(SettingsFile); } catch(Exception e) { Program.Log(e); } }
   void Poll(object state) {
    if(quitting || paused || Interlocked.Exchange(ref busy,1)==1) return;
    try {
     if(sensors==null) sensors=new Sensors(); var next=sensors.Read();
-    if(!quitting && IsHandleCreated) BeginInvoke((Action)delegate { if(quitting) return; reading=next; if(!dragging) DockToTaskbar(); RepaintWidget(); if(details.Visible) details.Invalidate(); SampleTest(); });
+    if(!quitting && IsHandleCreated) BeginInvoke((Action)delegate { if(quitting) return; reading=next; Alerts.Update(reading,Options); if(!dragging) DockToTaskbar(); RepaintWidget(); if(details.Visible) details.Invalidate(); SampleTest(); });
    } catch(Exception e) { Program.Log(e); } finally { Interlocked.Exchange(ref busy,0); }
   }
   void SampleTest() {
@@ -456,18 +538,20 @@ namespace PulseApp {
   public void DrawWidget(Graphics g) {
    g.SmoothingMode=SmoothingMode.AntiAlias; g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
    bool light=BackColor.GetBrightness()>.5f; Color muted=light?Color.Black:Color.White, normal=muted;
+   int x=5;
    for(int i=0;i<3;i++) {
-    int x=5+i*65;
+    int mode=i==0?Options.CpuMode:i==1?Options.GpuMode:Options.RamMode; if(mode==2) continue;
     var iconState=g.Save(); g.TranslateTransform(x+(i==2?2:0),i==0?12:11); float iconScale=i==0?.78f:16f/18f; g.ScaleTransform(iconScale,iconScale); Style.Icon(g,i,0,0,muted); g.Restore(iconState);
-    string text=i==0?(showUsage?Style.Percent(reading.CpuLoad):Style.Temp(reading.CpuTemp)):i==1?(showUsage?Style.Percent(reading.GpuLoad):Style.Temp(reading.GpuTemp)):Math.Round(reading.RamLoad)+"%";
-    Color color=i==0?Style.Heat(reading.CpuTemp):i==1?Style.Heat(reading.GpuTemp):Style.Text; if(color==Style.Text) color=normal;
+    string text=i==0?(mode==1?Style.Percent(reading.CpuLoad):Style.Temp(reading.CpuTemp)):i==1?(mode==1?Style.Percent(reading.GpuLoad):Style.Temp(reading.GpuTemp)):reading.RamTotal<=0?"—":mode==1?reading.RamUsed.ToString("F1")+"GB":Math.Round(reading.RamLoad)+"%";
+    Color color=(i==0?Alerts.Cpu:i==1?Alerts.Gpu:Alerts.Ram)?Style.Alert:normal;
     using(var label=ink.Label(text,paused?Style.Muted:color)) {
      int labelY=(Height-label.Height)/2;
      if(text.EndsWith("°C",StringComparison.Ordinal)) using(var digits=ink.Label(text.Substring(0,text.Length-2),color)) labelY=(Height-digits.Height)/2-(label.Height-digits.Height);
      g.DrawImageUnscaled(label,x+(i==0?19:i==1?21:25),labelY);
     }
+    x+=i==2 && mode==1?80:65;
    }
-   using(var pen=new Pen(muted,1.2f)) { g.DrawLine(pen,194,17,198,21); g.DrawLine(pen,198,21,202,17); }
+   using(var pen=new Pen(muted,1.2f)) { g.DrawLine(pen,Width-14,17,Width-10,21); g.DrawLine(pen,Width-10,21,Width-6,17); }
   }
   static Icon MakeIcon() {
    using(var b=new Bitmap(32,32)) using(var g=Graphics.FromImage(b)) {
@@ -490,13 +574,55 @@ namespace PulseApp {
    appIcon.Dispose(); base.OnFormClosing(e);
   }
  }
+ sealed class SettingsDialog : Form {
+  ComboBox cpu,gpu,ram; NumericUpDown cpuLimit,gpuLimit,hotLimit,ramLimit; CheckBox alerts;
+  Preferences original; public Preferences Result;
+  public SettingsDialog(Preferences p) {
+   original=p; Text="Pulse — configurações"; ClientSize=new Size(420,467); StartPosition=FormStartPosition.CenterScreen;
+   FormBorderStyle=FormBorderStyle.FixedDialog; MaximizeBox=false; MinimizeBox=false; ShowInTaskbar=false;
+   BackColor=Style.Bg; ForeColor=Style.Text; Font=Style.Normal; AutoScaleMode=AutoScaleMode.None;
+   LabelAt("Indicadores na barra",20,16,380,25,Style.Value);
+   cpu=Choice("Processador",52,new[]{"Temperatura (°C)","Uso (%)","Ocultar"},p.CpuMode);
+   gpu=Choice("Placa de vídeo",90,new[]{"Temperatura (°C)","Uso (%)","Ocultar"},p.GpuMode);
+   ram=Choice("Memória RAM",128,new[]{"Uso (%)","Usada (GB)","Ocultar"},p.RamMode);
+   alerts=new CheckBox { Text="Alertas em vermelho discreto",Checked=p.Alerts,Location=new Point(20,180),Size=new Size(380,26) }; Controls.Add(alerts);
+   cpuLimit=Limit("Temperatura da CPU",216,p.CpuAlert,50,110,"°C");
+   gpuLimit=Limit("Temperatura da GPU",250,p.GpuAlert,50,110,"°C");
+   hotLimit=Limit("Hotspot da GPU",284,p.HotspotAlert,60,120,"°C");
+   ramLimit=Limit("Memória RAM",318,p.RamAlert,50,100,"%");
+   LabelAt("O aviso volta à cor normal 2 °C / 2 pontos abaixo.\nO Pulse continua monitorando durante os jogos.",20,359,385,42,Style.Small);
+   var cancel=ActionButton("Cancelar",207,416,90); cancel.DialogResult=DialogResult.Cancel; CancelButton=cancel;
+   var save=ActionButton("Salvar",307,416,90); AcceptButton=save;
+   save.Click+=delegate {
+    if(cpu.SelectedIndex==2 && gpu.SelectedIndex==2 && ram.SelectedIndex==2) { MessageBox.Show(this,"Mantenha pelo menos um indicador visível.","Pulse"); return; }
+    Result=new Preferences { Offset=original.Offset,CpuMode=cpu.SelectedIndex,GpuMode=gpu.SelectedIndex,RamMode=ram.SelectedIndex,Alerts=alerts.Checked,CpuAlert=(int)cpuLimit.Value,GpuAlert=(int)gpuLimit.Value,HotspotAlert=(int)hotLimit.Value,RamAlert=(int)ramLimit.Value };
+    DialogResult=DialogResult.OK; Close();
+   };
+   alerts.CheckedChanged+=delegate { EnableLimits(); }; EnableLimits();
+  }
+  void EnableLimits() { cpuLimit.Enabled=gpuLimit.Enabled=hotLimit.Enabled=ramLimit.Enabled=alerts.Checked; }
+  void LabelAt(string text,int x,int y,int w,int h,Font font) { Controls.Add(new Label { Text=text,Location=new Point(x,y),Size=new Size(w,h),Font=font,ForeColor=font==Style.Small?Style.Muted:Style.Text }); }
+  ComboBox Choice(string name,int y,string[] choices,int selected) {
+   LabelAt(name,20,y+4,160,25,Style.Normal);
+   var b=new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList,Location=new Point(190,y),Size=new Size(207,28),BackColor=Style.Card,ForeColor=Style.Text,AccessibleName=name };
+   b.Items.AddRange(choices); b.SelectedIndex=selected; Controls.Add(b); return b;
+  }
+  NumericUpDown Limit(string name,int y,int value,int min,int max,string unit) {
+   LabelAt(name,20,y+3,230,25,Style.Normal);
+   var n=new NumericUpDown { Minimum=min,Maximum=max,Value=value,Location=new Point(285,y),Size=new Size(76,28),BackColor=Style.Card,ForeColor=Style.Text,AccessibleName="Alerta: "+name }; Controls.Add(n);
+   LabelAt(unit,371,y+3,30,25,Style.Normal); return n;
+  }
+  Button ActionButton(string text,int x,int y,int width) { var b=new Button { Text=text,Location=new Point(x,y),Size=new Size(width,32),BackColor=Style.Card,ForeColor=Style.Text,FlatStyle=FlatStyle.Flat }; b.FlatAppearance.BorderColor=Style.Line; Controls.Add(b); return b; }
+ }
  sealed class Details : Surface {
   Toolbar owner; Button sensorButton; ToolTip tip=new ToolTip();
   System.Windows.Forms.Timer outsideClick=new System.Windows.Forms.Timer(); bool previousDown;
   public Details(Toolbar owner) {
-   this.owner=owner; Text="Pulse — detalhes"; AccessibleName="Detalhes do monitor Pulse"; ClientSize=new Size(344,448); KeyPreview=true;
-   var close=ButtonAt("×",302,14,26,26); close.Font=new Font("Segoe UI",11); close.AccessibleName="Fechar painel"; close.Click+=delegate { Hide(); };
-   sensorButton=ButtonAt("Ativar temperatura da CPU ↗",18,370,308,30); sensorButton.ForeColor=Style.Accent;
+   this.owner=owner; Text="Pulse — detalhes"; AccessibleName="Detalhes do monitor Pulse"; ClientSize=new Size(376,570); KeyPreview=true;
+   var close=ButtonAt("×",334,14,26,26); close.Font=new Font("Segoe UI",11); close.AccessibleName="Fechar painel"; close.Click+=delegate { Hide(); };
+   var config=ButtonAt("Configurações",18,493,158,30); config.Click+=delegate { owner.OpenSettings(); };
+   var update=ButtonAt("Instalar atualização…",181,493,177,30); update.Click+=delegate { owner.InstallUpdate(); };
+   sensorButton=ButtonAt("Ativar temperatura da CPU ↗",20,451,336,30); sensorButton.ForeColor=Style.Accent;
    sensorButton.Click+=delegate { Process.Start(new ProcessStartInfo("https://pawnio.eu/") { UseShellExecute=true }); };
    tip.SetToolTip(sensorButton,"O sensor da CPU precisa do driver oficial PawnIO e execução como administrador. O Pulse não instala drivers automaticamente.");
    Deactivate+=delegate { if(!(owner.ScreenBounds.Contains(Cursor.Position) && (Native.GetAsyncKeyState(1)&0x8000)!=0)) Hide(); };
@@ -515,13 +641,13 @@ namespace PulseApp {
    b.FlatAppearance.BorderSize=0; b.FlatAppearance.MouseOverBackColor=Style.Card; Controls.Add(b); return b;
   }
   void Tile(Graphics g,int y,string label,string name,float? temp,float? load,int icon) {
-   using(var b=new SolidBrush(Style.Card)) using(var path=Style.Rounded(new RectangleF(16,y,312,105),10)) g.FillPath(b,path);
+   using(var b=new SolidBrush(Style.Card)) using(var path=Style.Rounded(new RectangleF(16,y,344,105),10)) g.FillPath(b,path);
    Style.Icon(g,icon,30,y+15,Style.Accent); Style.TextAt(g,label,Style.Small,Style.Muted,57,y+15);
-   Style.TextRight(g,Style.Temp(temp),Style.Value,Style.Heat(temp),313,y+11);
+   Style.TextRight(g,Style.Temp(temp),Style.Value,(icon==0?owner.Alerts.Cpu:owner.Alerts.Gpu)?Style.Alert:Style.Text,345,y+11);
    string model=name.Replace("AMD ","").Replace("8-Core Processor","").Trim();
-   Style.TextAt(g,model,Style.Normal,Style.Text,29,y+39);
-   Style.TextAt(g,"Uso",Style.Small,Style.Muted,29,y+68); Style.TextRight(g,Style.Percent(load),Style.Small,Style.Text,313,y+68);
-   Style.Bar(g,30,y+91,282,load ?? 0,Style.Accent);
+   TextRenderer.DrawText(g,model,Style.Normal,new Rectangle(29,y+39,315,24),Style.Text,TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine|TextFormatFlags.NoPadding);
+   Style.TextAt(g,"Uso",Style.Small,Style.Muted,29,y+68); Style.TextRight(g,Style.Percent(load),Style.Small,Style.Text,345,y+68);
+   Style.Bar(g,30,y+91,314,load ?? 0,Style.Accent);
   }
   protected override void OnPaint(PaintEventArgs e) {
    base.OnPaint(e); var g=e.Graphics; var r=owner.Current; g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
@@ -530,19 +656,25 @@ namespace PulseApp {
    Style.TextAt(g,owner.Paused?"Leituras pausadas":"Seu PC, agora",Style.Small,Style.Muted,33,44);
    Tile(g,76,"PROCESSADOR",r.CpuName,r.CpuTemp,r.CpuLoad,0);
    Tile(g,191,"PLACA DE VÍDEO",r.GpuName,r.GpuTemp,r.GpuLoad,1);
-   using(var b=new SolidBrush(Style.Card)) using(var path=Style.Rounded(new RectangleF(16,306,312,55),10)) g.FillPath(b,path);
+   using(var b=new SolidBrush(Style.Card)) using(var path=Style.Rounded(new RectangleF(16,306,344,134),10)) g.FillPath(b,path);
    Style.Icon(g,2,30,320,Style.Muted); Style.TextAt(g,"RAM",Style.Small,Style.Muted,57,319);
-   Style.TextRight(g,r.RamUsed.ToString("F1")+" / "+r.RamTotal.ToString("F1")+" GB",Style.Normal,Style.Text,313,316);
-   Style.Bar(g,30,347,282,r.RamLoad,Style.Accent);
+   Style.TextRight(g,r.RamTotal>0?r.RamUsed.ToString("F1")+" / "+r.RamTotal.ToString("F1")+" GB · "+Math.Round(r.RamLoad)+"%":"—",Style.Small,owner.Alerts.Ram?Style.Alert:Style.Text,345,319);
+   Style.Bar(g,30,347,314,r.RamLoad,owner.Alerts.Ram?Style.Alert:Style.Accent);
+   Style.TextAt(g,"VRAM",Style.Small,Style.Muted,29,367);
+   string vram=r.VramUsed.HasValue?r.VramUsed.Value.ToString("F1")+(r.VramTotal.HasValue?" / "+r.VramTotal.Value.ToString("F1"):"")+" GB":"—";
+   Style.TextRight(g,vram,Style.Small,Style.Text,345,367);
+   Style.Bar(g,30,397,314,r.VramTotal>0?(r.VramUsed??0)/r.VramTotal.Value*100:0,Style.Accent);
+   Style.TextAt(g,"Hotspot",Style.Small,Style.Muted,29,411);
+   Style.TextRight(g,Style.Temp(r.Hotspot),Style.Small,owner.Options.Alerts && r.Hotspot>=owner.Options.HotspotAlert?Style.Alert:Style.Text,345,411);
    sensorButton.Visible=!r.CpuTemp.HasValue;
    if(r.CpuTemp.HasValue) {
-    string hotspot=r.Hotspot.HasValue?"Hotspot "+Style.Temp(r.Hotspot):"Hotspot —";
     string power=r.GpuPower.HasValue?Math.Round(r.GpuPower.Value)+" W":"— W";
-    Style.TextAt(g,hotspot+"   ·   GPU "+power,Style.Small,Style.Muted,24,378);
+    string fan=r.Fan.HasValue?Math.Round(r.Fan.Value)+" RPM":"— RPM";
+    Style.TextAt(g,"GPU "+power+"   ·   Ventoinha "+fan,Style.Small,Style.Muted,24,460);
    }
    string status=owner.Paused?"PAUSADO":r.Error.Length>0?"ALGUNS SENSORES INDISPONÍVEIS":"ATUALIZA A CADA 2 S";
-   Style.TextAt(g,status,Style.Tiny,Style.Muted,22,418);
-   Style.TextRight(g,"Clique fora para fechar",Style.Tiny,Style.Muted,323,418);
+   Style.TextAt(g,status,Style.Tiny,Style.Muted,22,543);
+   Style.TextRight(g,"Clique fora para fechar",Style.Tiny,Style.Muted,355,543);
   }
   protected override void Dispose(bool disposing) { if(disposing) { outsideClick.Dispose(); tip.Dispose(); } base.Dispose(disposing); }
  }

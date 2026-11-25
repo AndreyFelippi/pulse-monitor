@@ -17,7 +17,8 @@ O instalador calcula os caminhos e o usuario automaticamente; nao depende da pas
 - Clique em qualquer ponto dos indicadores para abrir ou fechar o painel.
 - Clique fora do painel, no X ou pressione Esc para fechar.
 - Arraste os indicadores na horizontal para ajustar a posicao.
-- Botao direito: alternar temperatura/uso, pausar, restaurar posicao ou sair.
+- Botao direito ou Configuracoes no painel: escolher CPU/GPU em temperatura ou uso, RAM em porcentagem ou GB e ocultar indicadores individualmente. Pelo menos um indicador permanece visivel.
+- Botao direito: tambem permite pausar leituras, restaurar posicao e sair.
 - O inicio automatico e a tarefa `\Pulse\Monitor da barra` no Agendador de Tarefas. Desabilite-a para parar de iniciar junto com o Windows.
 
 ## Requisitos e compatibilidade
@@ -35,6 +36,26 @@ Se o BatteryHub estiver aberto, o Pulse se posiciona a esquerda dele. O BatteryH
 
 O app nao usa navegador embutido. Atualiza os sensores a cada 2 segundos, sem telemetria ou historico acumulado.
 
+## Alertas discretos e jogos
+
+O Pulse continua lendo os sensores durante os jogos. Ao dar Alt+Tab voce pode consultar os indicadores e o painel normalmente. Nao encerra nem pausa automaticamente em tela cheia.
+
+Os valores ficam na cor normal e mudam apenas para vermelho discreto ao atingir o limite. Padroes preventivos para Ryzen 7 5700X3D e RX 9060 XT: CPU 85 C, GPU (nucleo) 85 C, hotspot da GPU 100 C, RAM 95%. A cor volta ao normal quando a leitura fica abaixo do limite menos 2 graus/pontos percentuais, para evitar oscilacoes. A temperatura continua sendo monitorada mesmo ao mostrar uso na barra. Sensores indisponiveis mostram um traco.
+
+Esses numeros sao avisos configuraveis, nao limites universais de seguranca. A AMD especifica Tjmax de 90 C para o [5700X3D](https://www.amd.com/en/support/downloads/drivers.html/processors/ryzen/ryzen-5000-series/amd-ryzen-7-5700x3d.html). Nao encontramos um Tjmax publicado na [pagina da RX 9060 XT Challenger](https://www.asrock.com/Graphics-Card/AMD/Radeon%20RX%209060%20XT%20Challenger%2016GB%20OC/index.asp); os limites de GPU/hotspot acima sao escolhas preventivas do Pulse, sem tratar hotspot e nucleo como a mesma temperatura. Referencias consultadas em 24/11/2026.
+
+O painel exibe temperaturas e uso de CPU/GPU, RAM usada/total, VRAM usada/total, hotspot, potencia e rotacao da ventoinha quando disponiveis. Memorias sao mostradas em GiB (rotuladas GB).
+
+## Atualizar preservando suas preferencias
+
+1. Baixe o `Pulse-backup.zip` da nova versao pelo GitHub.
+2. No painel, clique em **Instalar atualizacao...** e escolha esse ZIP. Tambem pode executar `Atualizar-Pulse.cmd` na pasta instalada.
+3. Confirme a versao. O atualizador verifica o pacote, fecha o Pulse, substitui os arquivos e o inicia novamente pela tarefa ja cadastrada.
+
+A posicao, indicadores e limites sao preservados. A tarefa de inicio automatico e o driver nao sao recriados. Se a copia dos arquivos falhar, os anteriores sao restaurados; a copia de recuperacao fica em `.pulse-rollback` na pasta instalada. O pacote precisa ter a pasta `Pulse` completa, no formato gerado por `source/package.ps1`. A atualizacao e manual por ZIP; nao mantem processos extras ou consultas de rede em segundo plano.
+
+Para desenvolver: `source/check.ps1` verifica migracao e alertas; `source/package.ps1` gera o ZIP sem preferencias e diagnosticos; `source/check-update.ps1` verifica validacao e recuperacao do atualizador.
+
 ## Dependencias e licencas
 
 - [LibreHardwareMonitor 0.9.6](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/v0.9.6): bibliotecas originais sem modificacoes, sob MPL 2.0. Consulte `LICENSE-LibreHardwareMonitor.txt` e `THIRD-PARTY-NOTICES.txt`.
@@ -43,6 +64,6 @@ O app nao usa navegador embutido. Atualiza os sensores a cada 2 segundos, sem te
 
 ## Guardar no GitHub
 
-Para backup pessoal, crie um repositorio privado e envie `Pulse-backup.zip` em **Add file > Upload files**. O ZIP contem tanto o programa pronto quanto o codigo-fonte e este guia. Outra opcao e extrair o ZIP e enviar a pasta completa, preservando suas subpastas.
+O repositorio guarda codigo, executavel e `Pulse-backup.zip` no mesmo commit. O ZIP contem o programa pronto, codigo-fonte, instalador e este guia. Para novas alteracoes, compile, execute as verificacoes e gere novamente o pacote antes de enviar ao GitHub. Nao inclua preferencias ou diagnosticos pessoais.
 
 Depois de formatar, baixe o ZIP que voce enviou e siga os passos de restauracao acima.
