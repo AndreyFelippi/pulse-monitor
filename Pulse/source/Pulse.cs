@@ -12,8 +12,8 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using LibreHardwareMonitor.Hardware;
 
-[assembly: System.Reflection.AssemblyVersion("1.1.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.1.1.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.2.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.1.2.0")]
 
 namespace PulseApp {
  sealed class Preferences {
@@ -389,7 +389,7 @@ namespace PulseApp {
   TaskbarWidget widget; Point widgetDragStart; int widgetDragOffset;
   TaskbarInk ink=new TaskbarInk();
   int layoutChanges;
-  bool pressed,panelVisibleAtPress;
+  bool pressed,panelVisibleAtPress,settingsOpen;
   const int BatterySpace=190;
   EventWaitHandle exitSignal,panelSignal; RegisteredWaitHandle exitWait,panelWait;
   string[] arguments; int samples; double maxPrivate, maxWorking; DateTime testStart; TimeSpan testCpu;
@@ -441,11 +441,21 @@ namespace PulseApp {
   public void WidgetCancel() { pressed=false; dragging=false; }
   void RepaintWidget() { if(widget!=null) widget.Repaint(); }
   public void OpenSettings() {
+   if(quitting || settingsOpen) return;
+   settingsOpen=true;
    details.Hide();
-   using(var settings=new SettingsDialog(Options)) {
-    settings.Icon=appIcon;
-    if(settings.ShowDialog()==DialogResult.OK) { Options=settings.Result; ApplyOptions(); SaveSettings(); }
-   }
+   ContextMenuStrip.Close();
+   // Let the taskbar menu release capture/activation before opening a modal
+   // window. Give it the message host as owner, never the transient menu.
+   BeginInvoke((Action)delegate {
+    try {
+     if(quitting) return;
+     using(var settings=new SettingsDialog(Options)) {
+      settings.Icon=appIcon;
+      if(settings.ShowDialog(this)==DialogResult.OK && !quitting) { Options=settings.Result; ApplyOptions(); SaveSettings(); }
+     }
+    } finally { settingsOpen=false; }
+   });
   }
   void ApplyOptions() {
    horizontalOffset=Options.Offset; Alerts.Clear(); Alerts.Update(reading,Options);
@@ -592,7 +602,8 @@ namespace PulseApp {
   public SettingsDialog(Preferences p) {
    original=p; Text="Pulse — configurações"; ClientSize=new Size(420,467); StartPosition=FormStartPosition.CenterScreen;
    FormBorderStyle=FormBorderStyle.FixedDialog; MaximizeBox=false; MinimizeBox=false; ShowInTaskbar=false;
-   BackColor=Style.Bg; ForeColor=Style.Text; Font=Style.Normal; AutoScaleMode=AutoScaleMode.None;
+   BackColor=Style.Bg; ForeColor=Style.Text; Font=Style.Normal; AutoScaleMode=AutoScaleMode.None; TopMost=true;
+   Shown+=delegate { Native.SetForegroundWindow(Handle); Activate(); };
    LabelAt("Indicadores na barra",20,16,380,25,Style.Value);
    cpu=Choice("Processador",52,new[]{"Temperatura (°C)","Uso (%)","Ocultar"},p.CpuMode);
    gpu=Choice("Placa de vídeo",90,new[]{"Temperatura (°C)","Uso (%)","Ocultar"},p.GpuMode);

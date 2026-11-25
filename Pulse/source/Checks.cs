@@ -2,12 +2,14 @@ using System;
 using System.IO;
 using System.Drawing;
 using System.Windows.Forms;
+using System.Linq;
 
 namespace PulseApp {
  static class Checks {
   static int count;
   static void Check(bool condition,string name) { if(!condition) throw new Exception(name); count++; }
   [STAThread] static int Main(string[] args) {
+   if(args.Length>0 && args[0]=="--menu") return CheckSettingsMenu();
    string dir=Path.Combine(Path.GetTempPath(),"Pulse-check-"+Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);
    try {
     string file=Path.Combine(dir,"preferences.txt");
@@ -52,6 +54,33 @@ namespace PulseApp {
     Console.WriteLine(count+" checks passed"); return 0;
    } catch(Exception e) { Console.Error.WriteLine(e); return 1; }
    finally { if(Path.GetFullPath(dir).StartsWith(Path.GetFullPath(Path.GetTempPath()),StringComparison.OrdinalIgnoreCase) && Path.GetFileName(dir).StartsWith("Pulse-check-")) Directory.Delete(dir,true); }
+  }
+  static int CheckSettingsMenu() {
+   Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+   Application.EnableVisualStyles(); Native.SetProcessDPIAware(); Exception failure=null; int opened=0;
+   using(var host=new Toolbar(new string[0])) using(var tick=new System.Windows.Forms.Timer { Interval=150 }) {
+    // Run only with the installed app closed; no sensor access is needed.
+    typeof(Toolbar).GetField("paused",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).SetValue(host,true);
+    DateTime deadline=DateTime.UtcNow.AddSeconds(8);
+    host.Shown+=delegate { host.ContextMenuStrip.Show(new Point(500,500)); host.ContextMenuStrip.Items[1].PerformClick(); tick.Start(); };
+    tick.Tick+=delegate {
+     try {
+      var dialog=Application.OpenForms.OfType<SettingsDialog>().FirstOrDefault();
+      if(dialog==null) { if(DateTime.UtcNow>deadline) throw new Exception("Settings did not open from menu"); return; }
+      Check(dialog.Visible && dialog.TopMost && dialog.Owner==host,"Settings visible above taskbar with stable owner");
+      Check(!host.ContextMenuStrip.Visible,"Taskbar menu releases capture before dialog opens");
+      if(opened==0) {
+       dialog.Controls.OfType<Button>().First(b=>b.Text=="Cancelar").PerformClick(); opened++;
+       host.BeginInvoke((Action)delegate { host.OpenSettings(); });
+      } else {
+       dialog.Controls.OfType<Button>().First(b=>b.Text=="Salvar").PerformClick(); tick.Stop(); host.BeginInvoke((Action)delegate { host.Close(); });
+      }
+     } catch(Exception e) { failure=e; tick.Stop(); foreach(var dialog in Application.OpenForms.OfType<SettingsDialog>().ToArray()) dialog.Close(); host.BeginInvoke((Action)delegate { host.Close(); }); }
+    };
+    try { Application.Run(host); } catch(Exception e) { failure=e; host.Close(); }
+   }
+   if(failure!=null) { Console.Error.WriteLine(failure); return 1; }
+   Console.WriteLine(count+" menu checks passed; cancel, reopen and save completed"); return 0;
   }
  }
 }

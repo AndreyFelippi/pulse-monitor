@@ -54,7 +54,7 @@ O painel exibe temperaturas e uso de CPU/GPU, RAM usada/total, VRAM usada/total,
 
 A posicao, indicadores e limites sao preservados. A tarefa de inicio automatico e o driver nao sao recriados. Se a copia dos arquivos falhar, os anteriores sao restaurados; a copia de recuperacao fica em `.pulse-rollback` na pasta instalada. O pacote precisa ter a pasta `Pulse` completa, no formato gerado por `source/package.ps1`. A atualizacao e manual por ZIP; nao mantem processos extras ou consultas de rede em segundo plano.
 
-Para desenvolver: `source/check.ps1` verifica migracao e alertas; `source/package.ps1` gera o ZIP sem preferencias e diagnosticos; `source/check-update.ps1` verifica validacao e recuperacao do atualizador.
+Para desenvolver: `source/check.ps1` verifica migracao e alertas; `source/check.ps1 -Menu` testa abrir, cancelar, reabrir e salvar configuracoes (feche o Pulse antes); `source/package.ps1` gera o ZIP sem preferencias e diagnosticos; `source/check-update.ps1` verifica validacao e recuperacao do atualizador.
 
 ## Dependencias e licencas
 
