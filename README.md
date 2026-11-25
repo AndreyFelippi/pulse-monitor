@@ -1,25 +1,29 @@
 # Pulse Monitor
 
-Backup pessoal do monitor compacto de CPU, GPU e RAM na barra de tarefas do Windows.
+Monitor compacto de CPU, GPU e RAM na barra de tarefas do Windows.
 
 ## Recuperar depois de formatar
 
-1. Abra [Pulse-backup.zip](Pulse-backup.zip) e clique em **Download raw file** para baixar o backup.
-2. Extraia a pasta `Pulse` inteira para um local definitivo, por exemplo `C:\Apps\Pulse`.
-3. Execute **Instalar-Pulse.cmd** e aceite a confirmação de administrador do Windows.
-4. Aguarde a configuração. O instalador prepara o driver oficial de sensores, se necessário, e o início automático.
+1. Baixe [Pulse-backup.zip](Pulse-backup.zip) usando **Download raw file**.
+2. Extraia a pasta `Pulse` inteira para um local definitivo, como `C:\Apps\Pulse`.
+3. Execute **Instalar-Pulse.cmd** e aceite a confirmacao de administrador.
+4. Aguarde a instalacao do driver, se necessario, e o cadastro do inicio automatico.
 
-O Pulse passa a abrir 5 segundos após entrar no Windows. A primeira instalação do driver precisa de internet. Mantenha todos os arquivos da pasta juntos. Se mover a pasta, feche o Pulse e execute o instalador novamente.
+O Pulse abre 5 segundos apos o login. A primeira instalacao do driver precisa de internet. Mantenha todos os arquivos da pasta juntos.
 
-## Conteúdo do backup
+## Desenvolvimento
 
-- Programa pronto e bibliotecas necessárias.
-- Código-fonte em `source/Pulse.cs`, manifesto e script de compilação.
-- Instalador de restauração adaptável ao usuário e à pasta do Windows.
-- Guia completo e licenças das dependências.
+O projeto completo esta em `Pulse/`, incluindo codigo-fonte, bibliotecas e instalador de restauracao.
+
+- Codigo: `Pulse/source/Pulse.cs`.
+- Compilar: `Pulse/source/build.ps1`, com o Pulse fechado.
+- Executavel: `Pulse/Pulse.exe`.
+- Guia completo e licencas: `Pulse/README.md` e os arquivos `LICENSE-*`.
+
+Cada atualizacao pode versionar o codigo, o executavel e um novo `Pulse-backup.zip` no mesmo commit.
 
 ## Uso
 
-Clique nos indicadores para abrir ou fechar o painel. Clique fora, no X ou pressione Esc para fechar. O botão direito abre as opções.
+Clique nos indicadores para abrir ou fechar o painel. Clique fora, no X ou pressione Esc para fechar. O botao direito abre as opcoes.
 
-Testado no Windows 11, com Ryzen 7 5700X3D e Radeon RX 9060 XT. O BatteryHub é um programa separado e não está incluído.
+Testado no Windows 11 com Ryzen 7 5700X3D e Radeon RX 9060 XT. O BatteryHub e um programa separado, nao incluido.
