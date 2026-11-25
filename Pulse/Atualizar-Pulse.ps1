@@ -77,10 +77,17 @@ try {
         $answer = [Windows.Forms.MessageBox]::Show("Instalar o Pulse $version nesta pasta?`n`nSuas preferencias e o inicio automatico serao preservados.",'Atualizar Pulse',[Windows.Forms.MessageBoxButtons]::OKCancel,[Windows.Forms.MessageBoxIcon]::Information)
         if ($answer -ne [Windows.Forms.DialogResult]::OK) { exit 0 }
     }
-    # An elevated Pulse may hide its path from a non-elevated updater. The
-    # app has one named instance per login session; its exit event is graceful.
+    # An elevated Pulse may hide its path. Only use that fallback when this
+    # exact installation is the one registered in the user's startup task.
     $loginSession = [Diagnostics.Process]::GetCurrentProcess().SessionId
-    $running = @(Get-Process -Name Pulse -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $targetExe -or (-not $_.Path -and $_.SessionId -eq $loginSession) })
+    $registeredTarget = $false
+    try {
+        $scheduler = New-Object -ComObject 'Schedule.Service'
+        $scheduler.Connect()
+        $taskPath = $scheduler.GetFolder('\Pulse').GetTask('Monitor da barra').Definition.Actions.Item(1).Path
+        $registeredTarget = [IO.Path]::GetFullPath($taskPath) -eq $targetExe
+    } catch { }
+    $running = @(Get-Process -Name Pulse -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $targetExe -or ($registeredTarget -and -not $_.Path -and $_.SessionId -eq $loginSession) })
     if ($running.Count -gt 0) {
         $exitSignal = [Threading.EventWaitHandle]::OpenExisting('Local\PulseMonitor_Exit_v1')
         try { $exitSignal.Set() | Out-Null } finally { $exitSignal.Dispose() }

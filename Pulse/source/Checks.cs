@@ -62,7 +62,11 @@ namespace PulseApp {
     // Run only with the installed app closed; no sensor access is needed.
     typeof(Toolbar).GetField("paused",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).SetValue(host,true);
     DateTime deadline=DateTime.UtcNow.AddSeconds(8);
-    host.Shown+=delegate { host.ContextMenuStrip.Show(new Point(500,500)); host.ContextMenuStrip.Items[1].PerformClick(); tick.Start(); };
+    host.Shown+=delegate {
+     host.ShowTaskbarMenu(new Point(500,500));
+     Check(host.ContextMenuStrip.SourceControl==host,"First taskbar menu has an explicit input owner");
+     host.ContextMenuStrip.Items[1].PerformClick(); tick.Start();
+    };
     tick.Tick+=delegate {
      try {
       var dialog=Application.OpenForms.OfType<SettingsDialog>().FirstOrDefault();
@@ -71,7 +75,11 @@ namespace PulseApp {
       Check(!host.ContextMenuStrip.Visible,"Taskbar menu releases capture before dialog opens");
       if(opened==0) {
        dialog.Controls.OfType<Button>().First(b=>b.Text=="Cancelar").PerformClick(); opened++;
-       host.BeginInvoke((Action)delegate { host.OpenSettings(); });
+       host.BeginInvoke((Action)delegate {
+        host.ShowTaskbarMenu(new Point(500,500));
+        Check(host.ContextMenuStrip.SourceControl==host,"Reopened menu keeps explicit input owner");
+        host.ContextMenuStrip.Items[1].PerformClick();
+       });
       } else {
        dialog.Controls.OfType<Button>().First(b=>b.Text=="Salvar").PerformClick(); tick.Stop(); host.BeginInvoke((Action)delegate { host.Close(); });
       }

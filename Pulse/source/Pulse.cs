@@ -12,8 +12,8 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using LibreHardwareMonitor.Hardware;
 
-[assembly: System.Reflection.AssemblyVersion("1.1.2.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.1.2.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.3.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.1.3.0")]
 
 namespace PulseApp {
  sealed class Preferences {
@@ -120,6 +120,7 @@ namespace PulseApp {
   [DllImport("user32.dll")] public static extern IntPtr SetCapture(IntPtr hwnd);
   [DllImport("user32.dll")] public static extern bool ReleaseCapture();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd,uint message,IntPtr wParam,IntPtr lParam);
   [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key);
   [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(PixelPoint point);
   [DllImport("user32.dll")] public static extern bool InvalidateRect(IntPtr hwnd,IntPtr rect,bool erase);
@@ -352,7 +353,7 @@ namespace PulseApp {
    if(m.Msg==0x200 && (m.WParam.ToInt64()&1)!=0) { owner.WidgetMove(); m.Result=IntPtr.Zero; return; }
    if(m.Msg==0x202) { try { owner.WidgetUp(); } finally { Native.ReleaseCapture(); } m.Result=IntPtr.Zero; return; }
    if(m.Msg==0x215 || m.Msg==0x1F) { owner.WidgetCancel(); m.Result=IntPtr.Zero; return; }
-   if(m.Msg==0x7B) { owner.ContextMenuStrip.Show(Cursor.Position); m.Result=IntPtr.Zero; return; }
+   if(m.Msg==0x7B) { owner.ShowTaskbarMenu(Cursor.Position); m.Result=IntPtr.Zero; return; }
    base.WndProc(ref m);
   }
   public void Repaint() {
@@ -410,6 +411,7 @@ namespace PulseApp {
    menu.Items.Add("Restaurar posição na barra",null,delegate { horizontalOffset=0; DockToTaskbar(); SaveSettings(); });
    menu.Items.Add(new ToolStripSeparator()); menu.Items.Add("Sair do Pulse",null,delegate { Close(); });
    ContextMenuStrip=menu;
+   menu.Closed+=delegate { Native.PostMessage(Handle,0,IntPtr.Zero,IntPtr.Zero); };
    tray=new NotifyIcon { Icon=appIcon, Text="Pulse · monitor do PC", Visible=true, ContextMenuStrip=menu };
    tray.MouseClick+=delegate(object s,MouseEventArgs e) { if(e.Button==MouseButtons.Left) { Show(); ToggleDetails(); } };
    tips.SetToolTip(this,"CPU · GPU · RAM\nClique para detalhes · arraste na horizontal para mover · botão direito para opções");
@@ -440,6 +442,14 @@ namespace PulseApp {
   }
   public void WidgetCancel() { pressed=false; dragging=false; }
   void RepaintWidget() { if(widget!=null) widget.Repaint(); }
+  public void ShowTaskbarMenu(Point position) {
+   if(quitting || settingsOpen) return;
+   details.Hide();
+   // The taskbar child deliberately does not activate on mouse clicks. A
+   // popup must instead activate our top-level host before taking input.
+   Native.SetForegroundWindow(Handle);
+   ContextMenuStrip.Show(this,PointToClient(position));
+  }
   public void OpenSettings() {
    if(quitting || settingsOpen) return;
    settingsOpen=true;
