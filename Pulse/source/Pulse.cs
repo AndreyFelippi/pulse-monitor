@@ -622,7 +622,7 @@ namespace PulseApp {
    var close=ButtonAt("×",334,14,26,26); close.Font=new Font("Segoe UI",11); close.AccessibleName="Fechar painel"; close.Click+=delegate { Hide(); };
    var config=ButtonAt("Configurações",18,493,158,30); config.Click+=delegate { owner.OpenSettings(); };
    var update=ButtonAt("Instalar atualização…",181,493,177,30); update.Click+=delegate { owner.InstallUpdate(); };
-   sensorButton=ButtonAt("Ativar temperatura da CPU ↗",20,451,336,30); sensorButton.ForeColor=Style.Accent;
+   sensorButton=ButtonAt("Ativar sensor CPU ↗",194,87,154,28); sensorButton.ForeColor=Style.Accent;
    sensorButton.Click+=delegate { Process.Start(new ProcessStartInfo("https://pawnio.eu/") { UseShellExecute=true }); };
    tip.SetToolTip(sensorButton,"O sensor da CPU precisa do driver oficial PawnIO e execução como administrador. O Pulse não instala drivers automaticamente.");
    Deactivate+=delegate { if(!(owner.ScreenBounds.Contains(Cursor.Position) && (Native.GetAsyncKeyState(1)&0x8000)!=0)) Hide(); };
@@ -640,10 +640,10 @@ namespace PulseApp {
    var b=new Button { Text=text, Location=new Point(x,y), Size=new Size(w,h), FlatStyle=FlatStyle.Flat, BackColor=Style.Bg, ForeColor=Style.Muted, Font=Style.Small, Cursor=Cursors.Hand, TabStop=true };
    b.FlatAppearance.BorderSize=0; b.FlatAppearance.MouseOverBackColor=Style.Card; Controls.Add(b); return b;
   }
-  void Tile(Graphics g,int y,string label,string name,float? temp,float? load,int icon) {
-   using(var b=new SolidBrush(Style.Card)) using(var path=Style.Rounded(new RectangleF(16,y,344,105),10)) g.FillPath(b,path);
+  void Tile(Graphics g,int y,string label,string name,float? temp,float? load,int icon,int height=105) {
+   using(var b=new SolidBrush(Style.Card)) using(var path=Style.Rounded(new RectangleF(16,y,344,height),10)) g.FillPath(b,path);
    Style.Icon(g,icon,30,y+15,Style.Accent); Style.TextAt(g,label,Style.Small,Style.Muted,57,y+15);
-   Style.TextRight(g,Style.Temp(temp),Style.Value,(icon==0?owner.Alerts.Cpu:owner.Alerts.Gpu)?Style.Alert:Style.Text,345,y+11);
+   if(icon!=0 || temp.HasValue) Style.TextRight(g,Style.Temp(temp),Style.Value,(icon==0?owner.Alerts.Cpu:owner.Alerts.Gpu)?Style.Alert:Style.Text,345,y+11);
    string model=name.Replace("AMD ","").Replace("8-Core Processor","").Trim();
    TextRenderer.DrawText(g,model,Style.Normal,new Rectangle(29,y+39,315,24),Style.Text,TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine|TextFormatFlags.NoPadding);
    Style.TextAt(g,"Uso",Style.Small,Style.Muted,29,y+68); Style.TextRight(g,Style.Percent(load),Style.Small,Style.Text,345,y+68);
@@ -655,23 +655,22 @@ namespace PulseApp {
    using(var b=new SolidBrush(owner.Paused?Style.Muted:Style.Accent)) g.FillEllipse(b,22,50,5,5);
    Style.TextAt(g,owner.Paused?"Leituras pausadas":"Seu PC, agora",Style.Small,Style.Muted,33,44);
    Tile(g,76,"PROCESSADOR",r.CpuName,r.CpuTemp,r.CpuLoad,0);
-   Tile(g,191,"PLACA DE VÍDEO",r.GpuName,r.GpuTemp,r.GpuLoad,1);
-   using(var b=new SolidBrush(Style.Card)) using(var path=Style.Rounded(new RectangleF(16,306,344,134),10)) g.FillPath(b,path);
-   Style.Icon(g,2,30,320,Style.Muted); Style.TextAt(g,"RAM",Style.Small,Style.Muted,57,319);
-   Style.TextRight(g,r.RamTotal>0?r.RamUsed.ToString("F1")+" / "+r.RamTotal.ToString("F1")+" GB · "+Math.Round(r.RamLoad)+"%":"—",Style.Small,owner.Alerts.Ram?Style.Alert:Style.Text,345,319);
-   Style.Bar(g,30,347,314,r.RamLoad,owner.Alerts.Ram?Style.Alert:Style.Accent);
-   Style.TextAt(g,"VRAM",Style.Small,Style.Muted,29,367);
+   Tile(g,191,"PLACA DE VÍDEO",r.GpuName,r.GpuTemp,r.GpuLoad,1,224);
+   Style.TextAt(g,"VRAM",Style.Small,Style.Muted,29,307);
    string vram=r.VramUsed.HasValue?r.VramUsed.Value.ToString("F1")+(r.VramTotal.HasValue?" / "+r.VramTotal.Value.ToString("F1"):"")+" GB":"—";
-   Style.TextRight(g,vram,Style.Small,Style.Text,345,367);
-   Style.Bar(g,30,397,314,r.VramTotal>0?(r.VramUsed??0)/r.VramTotal.Value*100:0,Style.Accent);
-   Style.TextAt(g,"Hotspot",Style.Small,Style.Muted,29,411);
-   Style.TextRight(g,Style.Temp(r.Hotspot),Style.Small,owner.Options.Alerts && r.Hotspot>=owner.Options.HotspotAlert?Style.Alert:Style.Text,345,411);
+   Style.TextRight(g,vram,Style.Small,Style.Text,345,307);
+   Style.Bar(g,30,337,314,r.VramTotal>0?(r.VramUsed??0)/r.VramTotal.Value*100:0,Style.Accent);
+   Style.TextAt(g,"Hotspot",Style.Small,Style.Muted,29,354);
+   Style.TextRight(g,Style.Temp(r.Hotspot),Style.Small,owner.Options.Alerts && r.Hotspot>=owner.Options.HotspotAlert?Style.Alert:Style.Text,345,354);
+   string power=r.GpuPower.HasValue?Math.Round(r.GpuPower.Value)+" W":"— W";
+   string fan=r.Fan.HasValue?Math.Round(r.Fan.Value)+" RPM":"— RPM";
+   Style.TextAt(g,"Consumo / ventoinha",Style.Small,Style.Muted,29,382);
+   Style.TextRight(g,power+" · "+fan,Style.Small,Style.Text,345,382);
+   using(var b=new SolidBrush(Style.Card)) using(var path=Style.Rounded(new RectangleF(16,425,344,62),10)) g.FillPath(b,path);
+   Style.Icon(g,2,30,440,Style.Muted); Style.TextAt(g,"RAM",Style.Small,Style.Muted,57,439);
+   Style.TextRight(g,r.RamTotal>0?r.RamUsed.ToString("F1")+" / "+r.RamTotal.ToString("F1")+" GB · "+Math.Round(r.RamLoad)+"%":"—",Style.Small,owner.Alerts.Ram?Style.Alert:Style.Text,345,439);
+   Style.Bar(g,30,470,314,r.RamLoad,owner.Alerts.Ram?Style.Alert:Style.Accent);
    sensorButton.Visible=!r.CpuTemp.HasValue;
-   if(r.CpuTemp.HasValue) {
-    string power=r.GpuPower.HasValue?Math.Round(r.GpuPower.Value)+" W":"— W";
-    string fan=r.Fan.HasValue?Math.Round(r.Fan.Value)+" RPM":"— RPM";
-    Style.TextAt(g,"GPU "+power+"   ·   Ventoinha "+fan,Style.Small,Style.Muted,24,460);
-   }
    string status=owner.Paused?"PAUSADO":r.Error.Length>0?"ALGUNS SENSORES INDISPONÍVEIS":"ATUALIZA A CADA 2 S";
    Style.TextAt(g,status,Style.Tiny,Style.Muted,22,543);
    Style.TextRight(g,"Clique fora para fechar",Style.Tiny,Style.Muted,355,543);
