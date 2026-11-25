@@ -20,15 +20,29 @@ namespace PulseApp {
     p.Save(file); Check(!File.Exists(file+".tmp"),"Atomic replace leaves no temporary preferences");
     File.WriteAllLines(file,new[]{"taskbar-v2","cpu=2","gpu=2","ram=2","ramAlert=999","cpuAlert=bad","offset=123"});
     p=Preferences.Load(file); Check(p.RamMode==0 && p.RamAlert==100 && p.CpuAlert==85 && p.Offset==0,"Invalid settings bounded; strip remains accessible");
-    p=new Preferences(); var a=new AlertState(); var r=new Reading { RamLoad=94,CpuTemp=84,GpuTemp=84,Hotspot=99 };
-    a.Update(r,p); Check(!a.Cpu && !a.Gpu && !a.Ram,"Below thresholds stays neutral");
-    r.RamLoad=95; r.CpuTemp=85; a.Update(r,p); Check(a.Cpu && a.Ram && !a.Gpu,"Exact CPU and RAM thresholds activate");
-    r.RamLoad=94; r.CpuTemp=84; a.Update(r,p); Check(a.Cpu && a.Ram,"Hysteresis avoids flickering at boundary");
-    r.RamLoad=92; r.CpuTemp=82; a.Update(r,p); Check(!a.Cpu && !a.Ram,"Below return margin clears alert");
-    r.Hotspot=100; a.Update(r,p); Check(a.Gpu,"Hotspot alone triggers GPU alert");
-    r.Hotspot=null; r.GpuTemp=85; a.Update(r,p); Check(a.Gpu,"Core works without hotspot");
-    r.GpuTemp=null; r.CpuTemp=null; a.Update(r,p); Check(!a.Gpu && !a.Cpu,"Missing sensors do not leave stale warnings");
-    r.GpuTemp=95; r.RamLoad=100; p.Alerts=false; a.Update(r,p); Check(!a.Gpu && !a.Cpu && !a.Ram,"Disable alerts clears colors");
+    p=new Preferences(); var a=new AlertState(); var r=new Reading { RamLoad=89,CpuTemp=79,GpuTemp=79,Hotspot=99 };
+    a.Update(r,p); Check(a.Cpu==AlertLevel.Normal && a.Gpu==AlertLevel.Normal && a.Ram==AlertLevel.Normal,"Below warning thresholds stays neutral");
+    r.RamLoad=90; r.CpuTemp=r.GpuTemp=80; a.Update(r,p);
+    Check(a.Cpu==AlertLevel.Warning && a.Gpu==AlertLevel.Warning && a.Ram==AlertLevel.Warning,"Exact 80 C and 90 percent thresholds turn yellow");
+    r.RamLoad=94; r.CpuTemp=r.GpuTemp=84; a.Update(r,p);
+    Check(a.Cpu==AlertLevel.Warning && a.Gpu==AlertLevel.Warning && a.Ram==AlertLevel.Warning,"Below red stays yellow");
+    r.RamLoad=95; r.CpuTemp=r.GpuTemp=85; a.Update(r,p);
+    Check(a.Cpu==AlertLevel.Critical && a.Gpu==AlertLevel.Critical && a.Ram==AlertLevel.Critical,"Exact 85 C and 95 percent thresholds turn red");
+    r.RamLoad=94; r.CpuTemp=r.GpuTemp=84; a.Update(r,p);
+    Check(a.Cpu==AlertLevel.Critical && a.Gpu==AlertLevel.Critical && a.Ram==AlertLevel.Critical,"Red hysteresis avoids flicker");
+    r.RamLoad=92; r.CpuTemp=r.GpuTemp=82; a.Update(r,p);
+    Check(a.Cpu==AlertLevel.Warning && a.Gpu==AlertLevel.Warning && a.Ram==AlertLevel.Warning,"Red drops back to yellow");
+    r.RamLoad=89; r.CpuTemp=r.GpuTemp=79; a.Update(r,p);
+    Check(a.Cpu==AlertLevel.Warning && a.Gpu==AlertLevel.Warning && a.Ram==AlertLevel.Warning,"Yellow hysteresis avoids flicker");
+    r.RamLoad=87; r.CpuTemp=r.GpuTemp=77; a.Update(r,p);
+    Check(a.Cpu==AlertLevel.Normal && a.Gpu==AlertLevel.Normal && a.Ram==AlertLevel.Normal,"Yellow drops back to normal");
+    r.Hotspot=100; r.GpuTemp=84; a.Update(r,p); Check(a.Gpu==AlertLevel.Critical && a.GpuCore==AlertLevel.Warning,"Hotspot independently overrides core warning");
+    r.Hotspot=97; a.Update(r,p); Check(a.Gpu==AlertLevel.Warning,"Cooled hotspot does not keep a yellow core red");
+    r.Hotspot=null; r.GpuTemp=85; a.Update(r,p); Check(a.Gpu==AlertLevel.Critical,"Core works without hotspot");
+    r.GpuTemp=null; r.CpuTemp=null; a.Update(r,p); Check(a.Gpu==AlertLevel.Normal && a.Cpu==AlertLevel.Normal,"Missing sensors clear stale warnings");
+    r.GpuTemp=95; r.RamLoad=100; p.Alerts=false; a.Update(r,p);
+    Check(a.Gpu==AlertLevel.Normal && a.Cpu==AlertLevel.Normal && a.Ram==AlertLevel.Normal,"Disable alerts clears all colors");
+    Check(Style.AlertColor(AlertLevel.Warning,Color.White)==Color.FromArgb(213,188,123) && Style.AlertColor(AlertLevel.Critical,Color.White)==Color.FromArgb(211,137,137),"Colors match approved preview");
     if(args.Length>0) {
      Application.EnableVisualStyles(); Native.SetProcessDPIAware();
      using(var dialog=new SettingsDialog(new Preferences())) using(var image=new Bitmap(dialog.Width,dialog.Height)) {

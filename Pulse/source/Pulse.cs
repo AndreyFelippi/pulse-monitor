@@ -12,8 +12,8 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using LibreHardwareMonitor.Hardware;
 
-[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.1.1.0")]
 
 namespace PulseApp {
  sealed class Preferences {
@@ -52,17 +52,27 @@ namespace PulseApp {
   }
   public int StripWidth { get { return 13+(CpuMode==2?0:65)+(GpuMode==2?0:65)+(RamMode==2?0:RamMode==1?80:65); } }
  }
+ enum AlertLevel { Normal, Warning, Critical }
  sealed class AlertState {
-  public bool Cpu,Gpu,Ram;
-  static bool Next(bool active,float? value,int threshold) { return value.HasValue && value.Value>=(active?threshold-2:threshold); }
+  public AlertLevel Cpu,GpuCore,Ram;
+  public bool Hotspot;
+  public AlertLevel Gpu { get { return Hotspot?AlertLevel.Critical:GpuCore; } }
+  public void Clear() { Cpu=GpuCore=Ram=AlertLevel.Normal; Hotspot=false; }
+  static AlertLevel Next(AlertLevel previous,float? value,int critical) {
+   if(!value.HasValue) return AlertLevel.Normal;
+   float n=value.Value;
+   if(n>=critical || (previous==AlertLevel.Critical && n>=critical-2)) return AlertLevel.Critical;
+   int warning=critical-5;
+   if(n>=warning || (previous!=AlertLevel.Normal && n>=warning-2)) return AlertLevel.Warning;
+   return AlertLevel.Normal;
+  }
   public void Update(Reading r,Preferences p) {
-   if(!p.Alerts) { Cpu=Gpu=Ram=false; return; }
+   if(!p.Alerts) { Clear(); return; }
    Cpu=Next(Cpu,r.CpuTemp,p.CpuAlert);
-   // Core and hotspot use independent limits; neither is treated as the other.
-   float? gpu=r.GpuTemp.HasValue?r.GpuTemp-p.GpuAlert:(float?)null;
-   float? hot=r.Hotspot.HasValue?r.Hotspot-p.HotspotAlert:(float?)null;
-   float? excess=gpu.HasValue && hot.HasValue?Math.Max(gpu.Value,hot.Value):gpu??hot;
-   Gpu=Next(Gpu,excess,0); Ram=Next(Ram,r.RamLoad,p.RamAlert);
+   GpuCore=Next(GpuCore,r.GpuTemp,p.GpuAlert);
+   // The hotspot retains its separate red limit, independent of core warnings.
+   Hotspot=r.Hotspot.HasValue && r.Hotspot.Value>=(Hotspot?p.HotspotAlert-2:p.HotspotAlert);
+   Ram=Next(Ram,r.RamLoad,p.RamAlert);
   }
  }
  static class Program {
@@ -220,6 +230,8 @@ namespace PulseApp {
   public static void TextAt(Graphics g,string s,Font f,Color c,float x,float y) { using(var b=new SolidBrush(c)) g.DrawString(s,f,b,x,y); }
   public static void TextRight(Graphics g,string s,Font f,Color c,float right,float y) { var w=g.MeasureString(s,f); TextAt(g,s,f,c,right-w.Width,y); }
   public static readonly Color Alert=Color.FromArgb(211,137,137);
+  public static readonly Color Warning=Color.FromArgb(213,188,123);
+  public static Color AlertColor(AlertLevel level,Color normal) { return level==AlertLevel.Critical?Alert:level==AlertLevel.Warning?Warning:normal; }
   public static string Temp(float? x) { return x.HasValue ? Math.Round(x.Value)+"°C" : "—"; }
   public static string Percent(float? x) { return x.HasValue ? Math.Round(x.Value)+"%" : "—"; }
   public static void Icon(Graphics g,int kind,float x,float y,Color color) {
@@ -436,7 +448,7 @@ namespace PulseApp {
    }
   }
   void ApplyOptions() {
-   horizontalOffset=Options.Offset; Alerts.Update(reading,Options);
+   horizontalOffset=Options.Offset; Alerts.Clear(); Alerts.Update(reading,Options);
    if(Width!=Options.StripWidth) {
     if(widget!=null) { widget.Dispose(); widget=null; } attached=false; ClientSize=new Size(Options.StripWidth,38);
    }
@@ -543,7 +555,7 @@ namespace PulseApp {
     int mode=i==0?Options.CpuMode:i==1?Options.GpuMode:Options.RamMode; if(mode==2) continue;
     var iconState=g.Save(); g.TranslateTransform(x+(i==2?2:0),i==0?12:11); float iconScale=i==0?.78f:16f/18f; g.ScaleTransform(iconScale,iconScale); Style.Icon(g,i,0,0,muted); g.Restore(iconState);
     string text=i==0?(mode==1?Style.Percent(reading.CpuLoad):Style.Temp(reading.CpuTemp)):i==1?(mode==1?Style.Percent(reading.GpuLoad):Style.Temp(reading.GpuTemp)):reading.RamTotal<=0?"—":mode==1?reading.RamUsed.ToString("F1")+"GB":Math.Round(reading.RamLoad)+"%";
-    Color color=(i==0?Alerts.Cpu:i==1?Alerts.Gpu:Alerts.Ram)?Style.Alert:normal;
+    Color color=Style.AlertColor(i==0?Alerts.Cpu:i==1?Alerts.Gpu:Alerts.Ram,normal);
     using(var label=ink.Label(text,paused?Style.Muted:color)) {
      int labelY=(Height-label.Height)/2;
      if(text.EndsWith("°C",StringComparison.Ordinal)) using(var digits=ink.Label(text.Substring(0,text.Length-2),color)) labelY=(Height-digits.Height)/2-(label.Height-digits.Height);
@@ -585,12 +597,12 @@ namespace PulseApp {
    cpu=Choice("Processador",52,new[]{"Temperatura (°C)","Uso (%)","Ocultar"},p.CpuMode);
    gpu=Choice("Placa de vídeo",90,new[]{"Temperatura (°C)","Uso (%)","Ocultar"},p.GpuMode);
    ram=Choice("Memória RAM",128,new[]{"Uso (%)","Usada (GB)","Ocultar"},p.RamMode);
-   alerts=new CheckBox { Text="Alertas em vermelho discreto",Checked=p.Alerts,Location=new Point(20,180),Size=new Size(380,26) }; Controls.Add(alerts);
-   cpuLimit=Limit("Temperatura da CPU",216,p.CpuAlert,50,110,"°C");
-   gpuLimit=Limit("Temperatura da GPU",250,p.GpuAlert,50,110,"°C");
-   hotLimit=Limit("Hotspot da GPU",284,p.HotspotAlert,60,120,"°C");
-   ramLimit=Limit("Memória RAM",318,p.RamAlert,50,100,"%");
-   LabelAt("O aviso volta à cor normal 2 °C / 2 pontos abaixo.\nO Pulse continua monitorando durante os jogos.",20,359,385,42,Style.Small);
+   alerts=new CheckBox { Text="Alertas discretos em amarelo e vermelho",Checked=p.Alerts,Location=new Point(20,180),Size=new Size(380,26) }; Controls.Add(alerts);
+   cpuLimit=Limit("CPU: vermelho a partir de",216,p.CpuAlert,50,110,"°C");
+   gpuLimit=Limit("GPU: vermelho a partir de",250,p.GpuAlert,50,110,"°C");
+   hotLimit=Limit("Hotspot: vermelho a partir de",284,p.HotspotAlert,60,120,"°C");
+   ramLimit=Limit("RAM: vermelho a partir de",318,p.RamAlert,50,100,"%");
+   LabelAt("CPU/GPU e RAM: amarelo 5 antes do vermelho.\nRetorno com margem de 2 °C / pontos percentuais.",20,359,385,42,Style.Small);
    var cancel=ActionButton("Cancelar",207,416,90); cancel.DialogResult=DialogResult.Cancel; CancelButton=cancel;
    var save=ActionButton("Salvar",307,416,90); AcceptButton=save;
    save.Click+=delegate {
@@ -643,7 +655,7 @@ namespace PulseApp {
   void Tile(Graphics g,int y,string label,string name,float? temp,float? load,int icon,int height=105) {
    using(var b=new SolidBrush(Style.Card)) using(var path=Style.Rounded(new RectangleF(16,y,344,height),10)) g.FillPath(b,path);
    Style.Icon(g,icon,30,y+15,Style.Accent); Style.TextAt(g,label,Style.Small,Style.Muted,57,y+15);
-   if(icon!=0 || temp.HasValue) Style.TextRight(g,Style.Temp(temp),Style.Value,(icon==0?owner.Alerts.Cpu:owner.Alerts.Gpu)?Style.Alert:Style.Text,345,y+11);
+   if(icon!=0 || temp.HasValue) Style.TextRight(g,Style.Temp(temp),Style.Value,Style.AlertColor(icon==0?owner.Alerts.Cpu:owner.Alerts.Gpu,Style.Text),345,y+11);
    string model=name.Replace("AMD ","").Replace("8-Core Processor","").Trim();
    TextRenderer.DrawText(g,model,Style.Normal,new Rectangle(29,y+39,315,24),Style.Text,TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine|TextFormatFlags.NoPadding);
    Style.TextAt(g,"Uso",Style.Small,Style.Muted,29,y+68); Style.TextRight(g,Style.Percent(load),Style.Small,Style.Text,345,y+68);
@@ -661,15 +673,15 @@ namespace PulseApp {
    Style.TextRight(g,vram,Style.Small,Style.Text,345,307);
    Style.Bar(g,30,337,314,r.VramTotal>0?(r.VramUsed??0)/r.VramTotal.Value*100:0,Style.Accent);
    Style.TextAt(g,"Hotspot",Style.Small,Style.Muted,29,354);
-   Style.TextRight(g,Style.Temp(r.Hotspot),Style.Small,owner.Options.Alerts && r.Hotspot>=owner.Options.HotspotAlert?Style.Alert:Style.Text,345,354);
+   Style.TextRight(g,Style.Temp(r.Hotspot),Style.Small,owner.Alerts.Hotspot?Style.Alert:Style.Text,345,354);
    string power=r.GpuPower.HasValue?Math.Round(r.GpuPower.Value)+" W":"— W";
    string fan=r.Fan.HasValue?Math.Round(r.Fan.Value)+" RPM":"— RPM";
    Style.TextAt(g,"Consumo / ventoinha",Style.Small,Style.Muted,29,382);
    Style.TextRight(g,power+" · "+fan,Style.Small,Style.Text,345,382);
    using(var b=new SolidBrush(Style.Card)) using(var path=Style.Rounded(new RectangleF(16,425,344,62),10)) g.FillPath(b,path);
    Style.Icon(g,2,30,440,Style.Muted); Style.TextAt(g,"RAM",Style.Small,Style.Muted,57,439);
-   Style.TextRight(g,r.RamTotal>0?r.RamUsed.ToString("F1")+" / "+r.RamTotal.ToString("F1")+" GB · "+Math.Round(r.RamLoad)+"%":"—",Style.Small,owner.Alerts.Ram?Style.Alert:Style.Text,345,439);
-   Style.Bar(g,30,470,314,r.RamLoad,owner.Alerts.Ram?Style.Alert:Style.Accent);
+   Style.TextRight(g,r.RamTotal>0?r.RamUsed.ToString("F1")+" / "+r.RamTotal.ToString("F1")+" GB · "+Math.Round(r.RamLoad)+"%":"—",Style.Small,Style.AlertColor(owner.Alerts.Ram,Style.Text),345,439);
+   Style.Bar(g,30,470,314,r.RamLoad,Style.AlertColor(owner.Alerts.Ram,Style.Accent));
    sensorButton.Visible=!r.CpuTemp.HasValue;
    string status=owner.Paused?"PAUSADO":r.Error.Length>0?"ALGUNS SENSORES INDISPONÍVEIS":"ATUALIZA A CADA 2 S";
    Style.TextAt(g,status,Style.Tiny,Style.Muted,22,543);

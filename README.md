@@ -26,7 +26,7 @@ Cada atualizacao pode versionar o codigo, o executavel e um novo `Pulse-backup.z
 
 Clique nos indicadores para abrir ou fechar o painel. Clique fora, no X ou pressione Esc para fechar. O botao direito abre as opcoes.
 
-A versao 1.1 permite configurar cada indicador, exibir RAM em GB, ocultar itens e ajustar alertas discretos. Padroes: RAM 95%, CPU 85 C, GPU 85 C e hotspot 100 C. O painel inclui VRAM e detalhes da GPU. O monitoramento continua durante os jogos, para consultar ao dar Alt+Tab.
+A versao 1.1.1 permite configurar cada indicador, exibir RAM em GB, ocultar itens e ajustar alertas discretos. Padroes: RAM amarela em 90% e vermelha em 95%; CPU/GPU amarelas em 80 C e vermelhas em 85 C. O hotspot mantem o limite vermelho separado de 100 C. O painel inclui VRAM e detalhes da GPU. O monitoramento continua durante os jogos, para consultar ao dar Alt+Tab.
 
 Para atualizar sem perder preferencias, baixe o novo ZIP e escolha **Instalar atualizacao...** no painel. O atualizador preserva o inicio automatico e restaura os arquivos anteriores se a copia falhar. Consulte o [guia completo](Pulse/README.md).
 
