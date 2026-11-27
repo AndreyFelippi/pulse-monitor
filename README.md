@@ -26,7 +26,9 @@ Cada atualizacao pode versionar o codigo, o executavel e um novo `Pulse-backup.z
 
 Clique nos indicadores para abrir ou fechar o painel. Clique fora, no X ou pressione Esc para fechar. O botao direito abre as opcoes.
 
-A versao 1.1.4 permite configurar cada indicador, exibir RAM em GB, ocultar itens e ajustar alertas discretos. Padroes: RAM amarela em 90% e vermelha em 95%; CPU/GPU amarelas em 80 C e vermelhas em 85 C. O hotspot mantem o limite vermelho separado de 100 C. O painel inclui VRAM e detalhes da GPU. O monitoramento continua durante os jogos, para consultar ao dar Alt+Tab.
+A versao 1.2.0 permite configurar cada indicador, exibir RAM em GB, ocultar itens e ajustar alertas discretos. Padroes: RAM amarela em 90% e vermelha em 95%; CPU/GPU amarelas em 80 C e vermelhas em 85 C. O hotspot mantem o limite vermelho separado de 100 C. O painel inclui VRAM e detalhes da GPU. O monitoramento continua durante os jogos, para consultar ao dar Alt+Tab.
+
+Em Configuracoes, **Mostrar tambem nos outros monitores** replica os indicadores nas barras secundarias do Windows, compartilhando a mesma leitura dos sensores. O painel abre no monitor em que voce clicar. Se a temperatura da GPU estiver indisponivel, a barra mostra automaticamente o uso em porcentagem; quando a temperatura voltar, ela reaparece.
 
 Se o driver nao oferecer o sensor de uso GPU Core, o Pulse usa o motor D3D mais ocupado informado pelo Windows. Temperatura, potencia e ventoinha continuam dependendo dos sensores disponibilizados pelo driver.
 

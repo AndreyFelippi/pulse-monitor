@@ -14,11 +14,11 @@ namespace PulseApp {
    try {
     string file=Path.Combine(dir,"preferences.txt");
     File.WriteAllLines(file,new[]{"taskbar-v1","-5","temperature"});
-    var p=Preferences.Load(file); Check(p.Offset==-5 && p.CpuMode==0 && p.RamAlert==95 && p.StripWidth==208,"Migration preserves position and defaults");
+    var p=Preferences.Load(file); Check(p.Offset==-5 && p.CpuMode==0 && p.RamAlert==95 && p.StripWidth==208 && !p.SecondaryMonitors,"Migration preserves position and defaults");
     File.WriteAllLines(file,new[]{"taskbar-v1","-15","usage"});
     p=Preferences.Load(file); Check(p.CpuMode==1 && p.GpuMode==1 && p.Offset==-15,"Old usage setting migrates");
-    p.RamMode=1; p.GpuMode=2; p.CpuAlert=88; p.Alerts=false; p.Save(file); p=Preferences.Load(file);
-    Check(p.RamMode==1 && p.GpuMode==2 && p.CpuAlert==88 && !p.Alerts && p.Offset==-15 && p.StripWidth==158,"Settings survive restart");
+    p.RamMode=1; p.GpuMode=2; p.CpuAlert=88; p.Alerts=false; p.SecondaryMonitors=true; p.Save(file); p=Preferences.Load(file);
+    Check(p.RamMode==1 && p.GpuMode==2 && p.CpuAlert==88 && !p.Alerts && p.Offset==-15 && p.StripWidth==158 && p.SecondaryMonitors,"Settings including extra monitors survive restart");
     p.Save(file); Check(!File.Exists(file+".tmp"),"Atomic replace leaves no temporary preferences");
     File.WriteAllLines(file,new[]{"taskbar-v2","cpu=2","gpu=2","ram=2","ramAlert=999","cpuAlert=bad","offset=123"});
     p=Preferences.Load(file); Check(p.RamMode==0 && p.RamAlert==100 && p.CpuAlert==85 && p.Offset==0,"Invalid settings bounded; strip remains accessible");
@@ -51,6 +51,10 @@ namespace PulseApp {
     Check(Sensors.GpuUsage(new[]{new Sensors.LoadSample("GPU Core",float.NaN),new Sensors.LoadSample("D3D Copy",float.PositiveInfinity),new Sensors.LoadSample("D3D 3D",15),new Sensors.LoadSample("GPU Memory Controller",99)})==15,"Invalid sensors and non-engine loads are excluded");
     Check(!Sensors.GpuUsage(new[]{new Sensors.LoadSample("D3D 3D",null),new Sensors.LoadSample("D3D Copy",-1),new Sensors.LoadSample("D3D Compute 0",101)}).HasValue,"No valid GPU data stays unavailable");
     Check(Sensors.GpuUsage(new[]{new Sensors.LoadSample("D3D 3D",0),new Sensors.LoadSample("D3D Compute 0",0)})==0,"Idle Windows engines show genuine zero");
+    Check(Style.GpuToolbarText(0,null,35)=="35%","Taskbar automatically uses load when temperature disappears");
+    Check(Style.GpuToolbarText(0,55,35)=="55°C","Taskbar returns to temperature when available");
+    Check(Style.GpuToolbarText(1,55,35)=="35%","Explicit usage mode remains usage");
+    Check(Style.GpuToolbarText(0,null,null)=="—" && Style.GpuToolbarText(0,null,0)=="0%","Missing data and zero load stay distinct on taskbar");
     if(args.Length>0) {
      Application.EnableVisualStyles(); Native.SetProcessDPIAware();
      using(var dialog=new SettingsDialog(new Preferences())) using(var image=new Bitmap(dialog.Width,dialog.Height)) {
@@ -65,10 +69,13 @@ namespace PulseApp {
    Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
    Application.EnableVisualStyles(); Native.SetProcessDPIAware(); Exception failure=null; int opened=0;
    using(var host=new Toolbar(new string[0])) using(var tick=new System.Windows.Forms.Timer { Interval=150 }) {
+    host.Options.SecondaryMonitors=true;
     // Run only with the installed app closed; no sensor access is needed.
     typeof(Toolbar).GetField("paused",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).SetValue(host,true);
     DateTime deadline=DateTime.UtcNow.AddSeconds(8);
     host.Shown+=delegate {
+     Check(host.WidgetBounds.Count()==Native.Taskbars(true).Count,"Each available taskbar gets one widget");
+     foreach(var bounds in host.WidgetBounds) Check(Screen.FromRectangle(bounds).Bounds.Contains(bounds),"Widget fits its own monitor, including negative coordinates");
      host.ShowTaskbarMenu(new Point(500,500));
      Check(host.ContextMenuStrip.SourceControl==host,"First taskbar menu has an explicit input owner");
      host.ContextMenuStrip.Items[1].PerformClick(); tick.Start();
@@ -80,14 +87,17 @@ namespace PulseApp {
       Check(dialog.Visible && dialog.TopMost && dialog.Owner==host,"Settings visible above taskbar with stable owner");
       Check(!host.ContextMenuStrip.Visible,"Taskbar menu releases capture before dialog opens");
       if(opened==0) {
+       dialog.Controls.OfType<CheckBox>().First(c=>c.Text.StartsWith("Mostrar")).Checked=false;
        dialog.Controls.OfType<Button>().First(b=>b.Text=="Cancelar").PerformClick(); opened++;
        host.BeginInvoke((Action)delegate {
+        Check(host.Options.SecondaryMonitors,"Cancel preserves multi-monitor preference");
         host.ShowTaskbarMenu(new Point(500,500));
         Check(host.ContextMenuStrip.SourceControl==host,"Reopened menu keeps explicit input owner");
         host.ContextMenuStrip.Items[1].PerformClick();
        });
       } else {
-       dialog.Controls.OfType<Button>().First(b=>b.Text=="Salvar").PerformClick(); tick.Stop(); host.BeginInvoke((Action)delegate { host.Close(); });
+       dialog.Controls.OfType<CheckBox>().First(c=>c.Text.StartsWith("Mostrar")).Checked=false;
+       dialog.Controls.OfType<Button>().First(b=>b.Text=="Salvar").PerformClick(); tick.Stop(); host.BeginInvoke((Action)delegate { Check(!host.Options.SecondaryMonitors && host.WidgetBounds.Count()==1,"Disabling extra monitors removes secondary widget immediately"); host.Close(); });
       }
      } catch(Exception e) { failure=e; tick.Stop(); foreach(var dialog in Application.OpenForms.OfType<SettingsDialog>().ToArray()) dialog.Close(); host.BeginInvoke((Action)delegate { host.Close(); }); }
     };

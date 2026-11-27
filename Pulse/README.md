@@ -17,13 +17,14 @@ O instalador calcula os caminhos e o usuario automaticamente; nao depende da pas
 - Clique em qualquer ponto dos indicadores para abrir ou fechar o painel.
 - Clique fora do painel, no X ou pressione Esc para fechar.
 - Arraste os indicadores na horizontal para ajustar a posicao.
-- Botao direito ou Configuracoes no painel: escolher CPU/GPU em temperatura ou uso, RAM em porcentagem ou GB e ocultar indicadores individualmente. Pelo menos um indicador permanece visivel.
+- Botao direito ou Configuracoes no painel: escolher CPU/GPU em temperatura ou uso, RAM em porcentagem ou GB e ocultar indicadores individualmente. Pelo menos um indicador permanece visivel. A opcao de temperatura da GPU mostra uso em porcentagem automaticamente se o driver deixar de informar temperatura, e volta a temperatura assim que o sensor reaparece.
+- **Mostrar tambem nos outros monitores** ativa os indicadores nas barras secundarias. O Windows precisa estar exibindo a barra de tarefas nesses monitores. Todas as barras usam a mesma leitura de sensores a cada 2 segundos. O painel abre junto a barra em que voce clicar. Ao desconectar um monitor, seu indicador e removido.
 - Botao direito: tambem permite pausar leituras, restaurar posicao e sair.
 - O inicio automatico e a tarefa `\Pulse\Monitor da barra` no Agendador de Tarefas. Desabilite-a para parar de iniciar junto com o Windows.
 
 ## Requisitos e compatibilidade
 
-Windows x64 com .NET Framework 4.7.2 ou superior. Testado no Windows 11 com Ryzen 7 5700X3D e RX 9060 XT. Os sensores e temperaturas disponiveis dependem do hardware e das permissoes. O app usa a barra principal; a integracao pode precisar de ajustes em futuras versoes do Windows.
+Windows x64 com .NET Framework 4.7.2 ou superior. Testado no Windows 11 com Ryzen 7 5700X3D e RX 9060 XT, com barras em dois monitores. Os sensores e temperaturas disponiveis dependem do hardware e das permissoes. A integracao com as barras do Windows pode precisar de ajustes em futuras versoes do sistema.
 
 Se o BatteryHub estiver aberto, o Pulse se posiciona a esquerda dele. O BatteryHub e um programa separado e nao esta incluido neste pacote.
 

@@ -13,14 +13,14 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using LibreHardwareMonitor.Hardware;
 
-[assembly: System.Reflection.AssemblyVersion("1.1.4.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.1.4.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.2.0.0")]
 
 namespace PulseApp {
  sealed class Preferences {
   public int Offset, CpuMode, GpuMode, RamMode;
   public int CpuAlert=85, GpuAlert=85, HotspotAlert=100, RamAlert=95;
-  public bool Alerts=true;
+  public bool Alerts=true, SecondaryMonitors;
   public static Preferences Load(string path) {
    var p=new Preferences();
    try {
@@ -36,6 +36,7 @@ namespace PulseApp {
       case "gpu":p.GpuMode=Math.Max(0,Math.Min(2,n));break;
       case "ram":p.RamMode=Math.Max(0,Math.Min(2,n));break;
       case "alerts":p.Alerts=n!=0;break;
+      case "secondaryMonitors":p.SecondaryMonitors=n!=0;break;
       case "cpuAlert":p.CpuAlert=Math.Max(50,Math.Min(110,n));break;
       case "gpuAlert":p.GpuAlert=Math.Max(50,Math.Min(110,n));break;
       case "hotspotAlert":p.HotspotAlert=Math.Max(60,Math.Min(120,n));break;
@@ -48,7 +49,7 @@ namespace PulseApp {
   }
   public void Save(string path) {
    string tmp=path+".tmp";
-   File.WriteAllLines(tmp,new[]{"taskbar-v2","offset="+Offset,"cpu="+CpuMode,"gpu="+GpuMode,"ram="+RamMode,"alerts="+(Alerts?1:0),"cpuAlert="+CpuAlert,"gpuAlert="+GpuAlert,"hotspotAlert="+HotspotAlert,"ramAlert="+RamAlert});
+   File.WriteAllLines(tmp,new[]{"taskbar-v2","offset="+Offset,"cpu="+CpuMode,"gpu="+GpuMode,"ram="+RamMode,"alerts="+(Alerts?1:0),"cpuAlert="+CpuAlert,"gpuAlert="+GpuAlert,"hotspotAlert="+HotspotAlert,"ramAlert="+RamAlert,"secondaryMonitors="+(SecondaryMonitors?1:0)});
    if(File.Exists(path)) File.Replace(tmp,path,null); else File.Move(tmp,path);
   }
   public int StripWidth { get { return 13+(CpuMode==2?0:65)+(GpuMode==2?0:65)+(RamMode==2?0:RamMode==1?80:65); } }
@@ -95,6 +96,11 @@ namespace PulseApp {
   public static void Log(Exception e) { try { File.WriteAllText(Path.Combine(Root,"pulse-error.log"), DateTime.Now+"\r\n"+e); } catch {} }
  }
  static class Native {
+  public static List<IntPtr> Taskbars(bool secondary) {
+   var bars=new List<IntPtr>(); IntPtr main=FindWindow("Shell_TrayWnd",null); if(main!=IntPtr.Zero) bars.Add(main);
+   if(secondary) { IntPtr h=IntPtr.Zero; while((h=FindWindowEx(IntPtr.Zero,h,"Shell_SecondaryTrayWnd",null))!=IntPtr.Zero) bars.Add(h); }
+   return bars;
+  }
   public static void DumpTaskbar(string path) {
    IntPtr task=FindWindow("Shell_TrayWnd",null); var result=new StringBuilder();
    EnumWindowProc record=delegate(IntPtr h,IntPtr unused) {
@@ -102,7 +108,7 @@ namespace PulseApp {
     var cls=new StringBuilder(256); var title=new StringBuilder(256); GetClassName(h,cls,256); GetWindowText(h,title,256);
     result.AppendLine(h+" pid="+pid+" parent="+GetParent(h)+" class="+cls+" title="+title+" visible="+IsWindowVisible(h)+" style="+GetWindowLong(h,-16).ToString("X8")+" ex="+GetWindowLong(h,-20).ToString("X8")+" rect="+r.left+","+r.top+","+r.right+","+r.bottom); return true;
    };
-   record(task,IntPtr.Zero); EnumChildWindows(task,record,IntPtr.Zero); File.WriteAllText(path,result.ToString());
+   foreach(var bar in Taskbars(true)) { record(bar,IntPtr.Zero); EnumChildWindows(bar,record,IntPtr.Zero); } File.WriteAllText(path,result.ToString());
   }
   [StructLayout(LayoutKind.Sequential)] public struct Rect { public int left,top,right,bottom; }
   [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string cls,string title);
@@ -252,6 +258,7 @@ namespace PulseApp {
   public static Color AlertColor(AlertLevel level,Color normal) { return level==AlertLevel.Critical?Alert:level==AlertLevel.Warning?Warning:normal; }
   public static string Temp(float? x) { return x.HasValue ? Math.Round(x.Value)+"°C" : "—"; }
   public static string Percent(float? x) { return x.HasValue ? Math.Round(x.Value)+"%" : "—"; }
+  public static string GpuToolbarText(int mode,float? temperature,float? load) { return mode==1 || !temperature.HasValue?Percent(load):Temp(temperature); }
   public static void Icon(Graphics g,int kind,float x,float y,Color color) {
    if(kind==1 || kind==2) {
     var state=g.Save(); g.TranslateTransform(x,y); g.ScaleTransform(.75f,.75f);
@@ -355,7 +362,7 @@ namespace PulseApp {
    previous=Native.SelectObject(memory,bitmap);
    var cp=new CreateParams { Caption="Pulse — CPU, GPU e RAM", Parent=parent, X=0,Y=0,Width=owner.Width,Height=owner.Height,
     Style=0x40000000 | 0x04000000, ExStyle=0x08080000 };
-   CreateHandle(cp);
+   try { CreateHandle(cp); } catch { Dispose(); throw; }
   }
   protected override void WndProc(ref Message m) {
    if(m.Msg==0x21) { m.Result=(IntPtr)3; return; } // MA_NOACTIVATE: don't activate Explorer before toggling the panel.
@@ -366,11 +373,11 @@ namespace PulseApp {
     Repaint();
     m.Result=IntPtr.Zero; return;
    }
-   if(m.Msg==0x201) { Native.SetCapture(Handle); owner.WidgetDown(); m.Result=IntPtr.Zero; return; }
+   if(m.Msg==0x201) { Native.SetCapture(Handle); owner.WidgetDown(this); m.Result=IntPtr.Zero; return; }
    if(m.Msg==0x200 && (m.WParam.ToInt64()&1)!=0) { owner.WidgetMove(); m.Result=IntPtr.Zero; return; }
    if(m.Msg==0x202) { try { owner.WidgetUp(); } finally { Native.ReleaseCapture(); } m.Result=IntPtr.Zero; return; }
    if(m.Msg==0x215 || m.Msg==0x1F) { owner.WidgetCancel(); m.Result=IntPtr.Zero; return; }
-   if(m.Msg==0x7B) { owner.ShowTaskbarMenu(Cursor.Position); m.Result=IntPtr.Zero; return; }
+   if(m.Msg==0x7B) { owner.ShowTaskbarMenu(Cursor.Position,this); m.Result=IntPtr.Zero; return; }
    base.WndProc(ref m);
   }
   public void Repaint() {
@@ -404,7 +411,7 @@ namespace PulseApp {
   public Preferences Options; public readonly AlertState Alerts=new AlertState();
   Point start,origin; NotifyIcon tray; Details details; ToolTip tips=new ToolTip(); Icon appIcon;
   IntPtr taskbar=IntPtr.Zero; int horizontalOffset; bool attached; string neighborInfo="";
-  TaskbarWidget widget; Point widgetDragStart; int widgetDragOffset;
+  TaskbarWidget widget,activeWidget; readonly Dictionary<IntPtr,TaskbarWidget> secondaryWidgets=new Dictionary<IntPtr,TaskbarWidget>(); Point widgetDragStart; int widgetDragOffset;
   TaskbarInk ink=new TaskbarInk();
   int layoutChanges;
   bool pressed,panelVisibleAtPress,settingsOpen;
@@ -447,8 +454,10 @@ namespace PulseApp {
   }
   void DisplayChanged(object sender,EventArgs e) { if(!quitting && IsHandleCreated) BeginInvoke((Action)delegate { DockToTaskbar(); if(details.Visible) PositionDetails(); }); }
   public Reading Current { get { return reading; } } public bool Paused { get { return paused; } }
-  public Rectangle ScreenBounds { get { Native.Rect r; if(widget!=null && Native.GetWindowRect(widget.Handle,out r)) return Rectangle.FromLTRB(r.left,r.top,r.right,r.bottom); return Screen.PrimaryScreen.WorkingArea; } }
-  public void WidgetDown() { pressed=true; panelVisibleAtPress=details.Visible; widgetDragStart=Cursor.Position; widgetDragOffset=horizontalOffset; dragging=false; }
+  public IEnumerable<Rectangle> WidgetBounds { get { foreach(var w in AllWidgets()) { Native.Rect r; if(Native.GetWindowRect(w.Handle,out r)) yield return Rectangle.FromLTRB(r.left,r.top,r.right,r.bottom); } } }
+  IEnumerable<TaskbarWidget> AllWidgets() { if(widget!=null) yield return widget; foreach(var w in secondaryWidgets.Values) yield return w; }
+  public Rectangle ScreenBounds { get { Native.Rect r; var target=activeWidget??widget; if(target!=null && Native.GetWindowRect(target.Handle,out r)) return Rectangle.FromLTRB(r.left,r.top,r.right,r.bottom); return Screen.PrimaryScreen.WorkingArea; } }
+  public void WidgetDown(TaskbarWidget source=null) { activeWidget=source??widget; pressed=true; panelVisibleAtPress=details.Visible; widgetDragStart=Cursor.Position; widgetDragOffset=horizontalOffset; dragging=false; }
   public void WidgetMove() { if(!pressed) return; int delta=Cursor.Position.X-widgetDragStart.X; if(Math.Abs(delta)>System.Windows.Forms.SystemInformation.DragSize.Width) dragging=true; if(dragging) { horizontalOffset=Math.Min(0,widgetDragOffset+delta); details.Hide(); DockToTaskbar(); } }
   public void WidgetUp() {
    if(!pressed) return; pressed=false;
@@ -458,9 +467,10 @@ namespace PulseApp {
    BeginInvoke((Action)delegate { if(quitting) return; if(close) details.Hide(); else OpenDetails(); });
   }
   public void WidgetCancel() { pressed=false; dragging=false; }
-  void RepaintWidget() { if(widget!=null) widget.Repaint(); }
-  public void ShowTaskbarMenu(Point position) {
+  void RepaintWidget() { foreach(var w in AllWidgets()) w.Repaint(); }
+  public void ShowTaskbarMenu(Point position,TaskbarWidget source=null) {
    if(quitting || settingsOpen) return;
+   if(source!=null) activeWidget=source;
    details.Hide();
    // The taskbar child deliberately does not activate on mouse clicks. A
    // popup must instead activate our top-level host before taking input.
@@ -487,6 +497,7 @@ namespace PulseApp {
   void ApplyOptions() {
    horizontalOffset=Options.Offset; Alerts.Clear(); Alerts.Update(reading,Options);
    if(Width!=Options.StripWidth) {
+    ClearSecondaryWidgets(); activeWidget=null;
     if(widget!=null) { widget.Dispose(); widget=null; } attached=false; ClientSize=new Size(Options.StripWidth,38);
    }
    DockToTaskbar(); RepaintWidget(); details.Invalidate();
@@ -511,14 +522,27 @@ namespace PulseApp {
    if(parent==IntPtr.Zero) return;
    if(taskbar!=parent || !attached) {
     taskbar=parent;
-    if(widget!=null) widget.Dispose(); widget=new TaskbarWidget(this,parent);
+    if(widget!=null) widget.Dispose(); activeWidget=null; widget=new TaskbarWidget(this,parent);
     attached=Native.GetParent(widget.Handle)==parent;
     if(!attached) { Hide(); Program.Log(new InvalidOperationException("Não foi possível integrar à barra de tarefas. Execute o Pulse fora de um ambiente isolado.")); return; }
     var oldRegion=Region; Region=null; if(oldRegion!=null) oldRegion.Dispose();
    }
+   PlaceWidget(widget,parent,true);
+   var bars=Native.Taskbars(Options.SecondaryMonitors).Where(h=>h!=parent).ToArray();
+   foreach(var h in secondaryWidgets.Keys.Where(h=>!bars.Contains(h)).ToArray()) { if(activeWidget==secondaryWidgets[h]) activeWidget=null; secondaryWidgets[h].Dispose(); secondaryWidgets.Remove(h); }
+   foreach(var h in bars) {
+    TaskbarWidget secondary;
+    if(!secondaryWidgets.TryGetValue(h,out secondary)) { secondary=new TaskbarWidget(this,h); secondaryWidgets.Add(h,secondary); }
+    PlaceWidget(secondary,h,false);
+   }
+   bool light=false; try { using(var k=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")) light=Convert.ToInt32(k.GetValue("SystemUsesLightTheme",0))==1; } catch {}
+   BackColor=light?Color.FromArgb(240,240,240):Color.FromArgb(32,32,32);
+  }
+  void ClearSecondaryWidgets() { foreach(var w in secondaryWidgets.Values) { if(activeWidget==w) activeWidget=null; w.Dispose(); } secondaryWidgets.Clear(); }
+  void PlaceWidget(TaskbarWidget target,IntPtr parent,bool primary) {
    Native.Rect t,n; if(!Native.GetWindowRect(parent,out t)) return;
    var trayWindow=Native.FindWindowEx(parent,IntPtr.Zero,"TrayNotifyWnd",null);
-   int right=t.right-t.left-220;
+   int right=t.right-t.left-(primary?220:Math.Max(110,(t.bottom-t.top)*110/48));
    if(trayWindow!=IntPtr.Zero && Native.GetWindowRect(trayWindow,out n) && n.left>t.left) right=n.left-t.left;
    // Leave the user's existing battery indicator to the right. If another
    // process exposes a taskbar child window, use its actual left edge.
@@ -533,19 +557,17 @@ namespace PulseApp {
     neighbors.AppendLine(pid+" | "+cls+" | "+title+" | "+r.left+","+r.top+","+width+","+(r.bottom-r.top));
     neighborLeft=Math.Min(neighborLeft,r.left-t.left); return true;
    },IntPtr.Zero);
-   neighborInfo=neighbors.ToString();
-   right=neighborLeft<trayLeft?neighborLeft:trayLeft-BatterySpace;
+   if(primary) neighborInfo=neighbors.ToString();
+   right=neighborLeft<trayLeft?neighborLeft:trayLeft-(primary?BatterySpace:0);
    int x=Math.Max(0,Math.Min(t.right-t.left-Width,right-Width-10+horizontalOffset));
    int y=Math.Max(0,(t.bottom-t.top-Height)/2);
-   Native.Rect current; Native.GetWindowRect(widget.Handle,out current);
+   Native.Rect current; Native.GetWindowRect(target.Handle,out current);
    // Never raise/reposition the control on a sensor refresh when layout has
    // not changed. NOZORDER also prevents disturbing the existing battery widget.
-   bool firstShow=!Native.IsWindowVisible(widget.Handle);
+   bool firstShow=!Native.IsWindowVisible(target.Handle);
    if(firstShow || current.left!=t.left+x || current.top!=t.top+y || current.right-current.left!=Width || current.bottom-current.top!=Height) {
-    layoutChanges++; Native.SetWindowPos(widget.Handle,IntPtr.Zero,x,y,Width,Height,firstShow?0x50u:0x214u);
+    layoutChanges++; Native.SetWindowPos(target.Handle,IntPtr.Zero,x,y,Width,Height,firstShow?0x50u:0x214u);
    }
-   bool light=false; try { using(var k=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")) light=Convert.ToInt32(k.GetValue("SystemUsesLightTheme",0))==1; } catch {}
-   BackColor=light?Color.FromArgb(240,240,240):Color.FromArgb(32,32,32);
   }
   void LoadSettings() { Options=Preferences.Load(SettingsFile); horizontalOffset=Options.Offset; ClientSize=new Size(Options.StripWidth,38); }
   void SaveSettings() { try { Options.Offset=horizontalOffset; Options.Save(SettingsFile); } catch(Exception e) { Program.Log(e); } }
@@ -591,7 +613,7 @@ namespace PulseApp {
    for(int i=0;i<3;i++) {
     int mode=i==0?Options.CpuMode:i==1?Options.GpuMode:Options.RamMode; if(mode==2) continue;
     var iconState=g.Save(); g.TranslateTransform(x+(i==2?2:0),i==0?12:11); float iconScale=i==0?.78f:16f/18f; g.ScaleTransform(iconScale,iconScale); Style.Icon(g,i,0,0,muted); g.Restore(iconState);
-    string text=i==0?(mode==1?Style.Percent(reading.CpuLoad):Style.Temp(reading.CpuTemp)):i==1?(mode==1?Style.Percent(reading.GpuLoad):Style.Temp(reading.GpuTemp)):reading.RamTotal<=0?"—":mode==1?reading.RamUsed.ToString("F1")+"GB":Math.Round(reading.RamLoad)+"%";
+    string text=i==0?(mode==1?Style.Percent(reading.CpuLoad):Style.Temp(reading.CpuTemp)):i==1?Style.GpuToolbarText(mode,reading.GpuTemp,reading.GpuLoad):reading.RamTotal<=0?"—":mode==1?reading.RamUsed.ToString("F1")+"GB":Math.Round(reading.RamLoad)+"%";
     Color color=Style.AlertColor(i==0?Alerts.Cpu:i==1?Alerts.Gpu:Alerts.Ram,normal);
     using(var label=ink.Label(text,paused?Style.Muted:color)) {
      int labelY=(Height-label.Height)/2;
@@ -612,6 +634,7 @@ namespace PulseApp {
   }
   protected override void OnFormClosing(FormClosingEventArgs e) {
    quitting=true; if(poll!=null) poll.Dispose(); SystemEvents.DisplaySettingsChanged-=DisplayChanged;
+   ClearSecondaryWidgets(); activeWidget=null;
    if(widget!=null) { widget.Dispose(); widget=null; }
    ink.Dispose();
    if(exitWait!=null) exitWait.Unregister(null); if(panelWait!=null) panelWait.Unregister(null);
@@ -624,28 +647,29 @@ namespace PulseApp {
   }
  }
  sealed class SettingsDialog : Form {
-  ComboBox cpu,gpu,ram; NumericUpDown cpuLimit,gpuLimit,hotLimit,ramLimit; CheckBox alerts;
+  ComboBox cpu,gpu,ram; NumericUpDown cpuLimit,gpuLimit,hotLimit,ramLimit; CheckBox alerts,secondary;
   Preferences original; public Preferences Result;
   public SettingsDialog(Preferences p) {
-   original=p; Text="Pulse — configurações"; ClientSize=new Size(420,467); StartPosition=FormStartPosition.CenterScreen;
+   original=p; Text="Pulse — configurações"; ClientSize=new Size(420,501); StartPosition=FormStartPosition.CenterScreen;
    FormBorderStyle=FormBorderStyle.FixedDialog; MaximizeBox=false; MinimizeBox=false; ShowInTaskbar=false;
    BackColor=Style.Bg; ForeColor=Style.Text; Font=Style.Normal; AutoScaleMode=AutoScaleMode.None; TopMost=true;
    Shown+=delegate { Native.SetForegroundWindow(Handle); Activate(); };
    LabelAt("Indicadores na barra",20,16,380,25,Style.Value);
    cpu=Choice("Processador",52,new[]{"Temperatura (°C)","Uso (%)","Ocultar"},p.CpuMode);
-   gpu=Choice("Placa de vídeo",90,new[]{"Temperatura (°C)","Uso (%)","Ocultar"},p.GpuMode);
+   gpu=Choice("Placa de vídeo",90,new[]{"Temperatura (ou uso)","Uso (%)","Ocultar"},p.GpuMode);
    ram=Choice("Memória RAM",128,new[]{"Uso (%)","Usada (GB)","Ocultar"},p.RamMode);
-   alerts=new CheckBox { Text="Alertas discretos em amarelo e vermelho",Checked=p.Alerts,Location=new Point(20,180),Size=new Size(380,26) }; Controls.Add(alerts);
-   cpuLimit=Limit("CPU: vermelho a partir de",216,p.CpuAlert,50,110,"°C");
-   gpuLimit=Limit("GPU: vermelho a partir de",250,p.GpuAlert,50,110,"°C");
-   hotLimit=Limit("Hotspot: vermelho a partir de",284,p.HotspotAlert,60,120,"°C");
-   ramLimit=Limit("RAM: vermelho a partir de",318,p.RamAlert,50,100,"%");
-   LabelAt("CPU/GPU e RAM: amarelo 5 antes do vermelho.\nRetorno com margem de 2 °C / pontos percentuais.",20,359,385,42,Style.Small);
-   var cancel=ActionButton("Cancelar",207,416,90); cancel.DialogResult=DialogResult.Cancel; CancelButton=cancel;
-   var save=ActionButton("Salvar",307,416,90); AcceptButton=save;
+   secondary=new CheckBox { Text="Mostrar também nos outros monitores",Checked=p.SecondaryMonitors,Location=new Point(20,180),Size=new Size(380,26) }; Controls.Add(secondary);
+   alerts=new CheckBox { Text="Alertas discretos em amarelo e vermelho",Checked=p.Alerts,Location=new Point(20,214),Size=new Size(380,26) }; Controls.Add(alerts);
+   cpuLimit=Limit("CPU: vermelho a partir de",250,p.CpuAlert,50,110,"°C");
+   gpuLimit=Limit("GPU: vermelho a partir de",284,p.GpuAlert,50,110,"°C");
+   hotLimit=Limit("Hotspot: vermelho a partir de",318,p.HotspotAlert,60,120,"°C");
+   ramLimit=Limit("RAM: vermelho a partir de",352,p.RamAlert,50,100,"%");
+   LabelAt("CPU/GPU e RAM: amarelo 5 antes do vermelho.\nRetorno com margem de 2 °C / pontos percentuais.",20,393,385,42,Style.Small);
+   var cancel=ActionButton("Cancelar",207,450,90); cancel.DialogResult=DialogResult.Cancel; CancelButton=cancel;
+   var save=ActionButton("Salvar",307,450,90); AcceptButton=save;
    save.Click+=delegate {
     if(cpu.SelectedIndex==2 && gpu.SelectedIndex==2 && ram.SelectedIndex==2) { MessageBox.Show(this,"Mantenha pelo menos um indicador visível.","Pulse"); return; }
-    Result=new Preferences { Offset=original.Offset,CpuMode=cpu.SelectedIndex,GpuMode=gpu.SelectedIndex,RamMode=ram.SelectedIndex,Alerts=alerts.Checked,CpuAlert=(int)cpuLimit.Value,GpuAlert=(int)gpuLimit.Value,HotspotAlert=(int)hotLimit.Value,RamAlert=(int)ramLimit.Value };
+    Result=new Preferences { Offset=original.Offset,CpuMode=cpu.SelectedIndex,GpuMode=gpu.SelectedIndex,RamMode=ram.SelectedIndex,Alerts=alerts.Checked,CpuAlert=(int)cpuLimit.Value,GpuAlert=(int)gpuLimit.Value,HotspotAlert=(int)hotLimit.Value,RamAlert=(int)ramLimit.Value,SecondaryMonitors=secondary.Checked };
     DialogResult=DialogResult.OK; Close();
    };
    alerts.CheckedChanged+=delegate { EnableLimits(); }; EnableLimits();
