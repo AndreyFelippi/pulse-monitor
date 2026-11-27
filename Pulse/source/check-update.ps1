@@ -2,7 +2,7 @@ param([string]$Package)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $appFolder = Split-Path -Parent $PSScriptRoot
-if (-not $Package) { $Package = Join-Path (Split-Path -Parent $appFolder) 'Pulse-backup.zip' }
+if (-not $Package) { $Package = Join-Path (Split-Path -Parent $appFolder) 'Pulse.zip' }
 $Package = (Resolve-Path -LiteralPath $Package).Path
 $testFolder = Join-Path ([IO.Path]::GetTempPath()) ('Pulse-update-check-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $testFolder | Out-Null

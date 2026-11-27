@@ -7,3 +7,5 @@
 **/*.pdb
 **/PreviewCheck.exe
 work/
+/Pulse-backup.zip
+/*.zip.tmp

@@ -2,9 +2,9 @@
 
 Indicadores compactos de temperatura da CPU/GPU e uso de RAM, integrados na barra de tarefas do Windows. Fundo transparente, painel ao clicar e inicio automatico com acesso aos sensores.
 
-## Restaurar depois de formatar
+## Instalar
 
-1. Baixe o ZIP completo e extraia a pasta `Pulse` para um local definitivo, por exemplo `C:\Apps\Pulse`. Mantenha todos os arquivos juntos.
+1. No repositorio AndreyFelippi/pulse-monitor, baixe `Pulse.zip` usando **Download raw file**, extraia o conteudo e coloque a pasta `Pulse` em um local definitivo, por exemplo `C:\Apps\Pulse`. Mantenha todos os arquivos juntos.
 2. Execute `Instalar-Pulse.cmd` e aceite a confirmacao de administrador do Windows.
 3. Aguarde. O instalador baixa e verifica o driver oficial PawnIO se ele estiver ausente, configura o inicio automatico para o usuario atual e abre o Pulse.
 
@@ -51,7 +51,7 @@ O painel exibe temperaturas e uso de CPU/GPU, RAM usada/total, VRAM usada/total,
 
 ## Atualizar preservando suas preferencias
 
-1. Baixe o `Pulse-backup.zip` da nova versao pelo GitHub.
+1. Baixe o `Pulse.zip` da nova versao no repositorio.
 2. No painel, clique em **Instalar atualizacao...** e escolha esse ZIP. Tambem pode executar `Atualizar-Pulse.cmd` na pasta instalada.
 3. Confirme a versao. O atualizador verifica o pacote, fecha o Pulse, substitui os arquivos e o inicia novamente pela tarefa ja cadastrada.
 
@@ -67,6 +67,6 @@ Para desenvolver: `source/check.ps1` verifica migracao e alertas; `source/check.
 
 ## Guardar no GitHub
 
-O repositorio guarda codigo, executavel e `Pulse-backup.zip` no mesmo commit. O ZIP contem o programa pronto, codigo-fonte, instalador e este guia. Para novas alteracoes, compile, execute as verificacoes e gere novamente o pacote antes de enviar ao GitHub. Nao inclua preferencias ou diagnosticos pessoais.
+O repositorio publico [AndreyFelippi/pulse-monitor](https://github.com/AndreyFelippi/pulse-monitor) guarda codigo, executavel, bibliotecas, instaladores e `Pulse.zip`. Para novas alteracoes, compile, execute as verificacoes e gere novamente o pacote antes de enviar ao GitHub. Nao inclua preferencias ou diagnosticos pessoais.
 
-Depois de formatar, baixe o ZIP que voce enviou e siga os passos de restauracao acima.
+Para instalar em outro computador ou depois de formatar, baixe `Pulse.zip` e siga os passos de instalacao acima.

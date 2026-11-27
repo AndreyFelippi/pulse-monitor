@@ -27,8 +27,8 @@ function Start-PulseAgain {
 try {
     if (-not $ArchivePath) {
         $picker = New-Object System.Windows.Forms.OpenFileDialog
-        $picker.Title = 'Escolha o Pulse-backup.zip da nova versao'
-        $picker.Filter = 'Backup do Pulse (*.zip)|*.zip'
+        $picker.Title = 'Escolha o Pulse.zip da nova versao'
+        $picker.Filter = 'Pacote do Pulse (*.zip)|*.zip'
         try {
             if ($picker.ShowDialog() -ne [Windows.Forms.DialogResult]::OK) { exit 0 }
             $ArchivePath = $picker.FileName

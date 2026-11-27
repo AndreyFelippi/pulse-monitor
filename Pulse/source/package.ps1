@@ -2,7 +2,7 @@ param([string]$OutputPath)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $appFolder = Split-Path -Parent $PSScriptRoot
-if (-not $OutputPath) { $OutputPath = Join-Path (Split-Path -Parent $appFolder) 'Pulse-backup.zip' }
+if (-not $OutputPath) { $OutputPath = Join-Path (Split-Path -Parent $appFolder) 'Pulse.zip' }
 $OutputPath = [IO.Path]::GetFullPath($OutputPath)
 $temporaryZip = $OutputPath + '.tmp'
 $files = @(Get-ChildItem -LiteralPath $appFolder -Recurse -File | Where-Object {

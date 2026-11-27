@@ -13,8 +13,8 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using LibreHardwareMonitor.Hardware;
 
-[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.2.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.2.1.0")]
 
 namespace PulseApp {
  sealed class Preferences {
@@ -504,7 +504,7 @@ namespace PulseApp {
   }
   public void InstallUpdate() {
    details.Hide();
-   using(var picker=new OpenFileDialog { Title="Escolha o Pulse-backup.zip da nova versão", Filter="Backup do Pulse (*.zip)|*.zip", CheckFileExists=true }) {
+   using(var picker=new OpenFileDialog { Title="Escolha o Pulse.zip da nova versão", Filter="Pacote do Pulse (*.zip)|*.zip", CheckFileExists=true }) {
     if(picker.ShowDialog()!=DialogResult.OK) return;
     string script=Path.Combine(Program.Root,"Atualizar-Pulse.ps1");
     if(!File.Exists(script)) { MessageBox.Show("O atualizador não foi encontrado na pasta do Pulse.","Pulse"); return; }
