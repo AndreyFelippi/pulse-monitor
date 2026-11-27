@@ -45,6 +45,12 @@ namespace PulseApp {
     r.GpuTemp=95; r.RamLoad=100; p.Alerts=false; a.Update(r,p);
     Check(a.Gpu==AlertLevel.Normal && a.Cpu==AlertLevel.Normal && a.Ram==AlertLevel.Normal,"Disable alerts clears all colors");
     Check(Style.AlertColor(AlertLevel.Warning,Color.White)==Color.FromArgb(213,188,123) && Style.AlertColor(AlertLevel.Critical,Color.White)==Color.FromArgb(211,137,137),"Colors match approved preview");
+    Check(Sensors.GpuUsage(new[]{new Sensors.LoadSample("GPU Core",20),new Sensors.LoadSample("D3D 3D",60)})==20,"GPU driver reading takes priority");
+    Check(Sensors.GpuUsage(new[]{new Sensors.LoadSample("GPU Core",null),new Sensors.LoadSample("D3D 3D",30),new Sensors.LoadSample("D3D Compute 0",45),new Sensors.LoadSample("D3D Video Codec Engine",80)})==80,"Windows fallback picks busiest engine without summing");
+    Check(Sensors.GpuUsage(new[]{new Sensors.LoadSample("GPU Core",0),new Sensors.LoadSample("D3D 3D",20)})==0,"Zero driver load remains valid");
+    Check(Sensors.GpuUsage(new[]{new Sensors.LoadSample("GPU Core",float.NaN),new Sensors.LoadSample("D3D Copy",float.PositiveInfinity),new Sensors.LoadSample("D3D 3D",15),new Sensors.LoadSample("GPU Memory Controller",99)})==15,"Invalid sensors and non-engine loads are excluded");
+    Check(!Sensors.GpuUsage(new[]{new Sensors.LoadSample("D3D 3D",null),new Sensors.LoadSample("D3D Copy",-1),new Sensors.LoadSample("D3D Compute 0",101)}).HasValue,"No valid GPU data stays unavailable");
+    Check(Sensors.GpuUsage(new[]{new Sensors.LoadSample("D3D 3D",0),new Sensors.LoadSample("D3D Compute 0",0)})==0,"Idle Windows engines show genuine zero");
     if(args.Length>0) {
      Application.EnableVisualStyles(); Native.SetProcessDPIAware();
      using(var dialog=new SettingsDialog(new Preferences())) using(var image=new Bitmap(dialog.Width,dialog.Height)) {

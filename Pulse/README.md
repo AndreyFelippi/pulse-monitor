@@ -36,6 +36,8 @@ Se o BatteryHub estiver aberto, o Pulse se posiciona a esquerda dele. O BatteryH
 
 O app nao usa navegador embutido. Atualiza os sensores a cada 2 segundos, sem telemetria ou historico acumulado.
 
+Se uma atualizacao de driver deixar o sensor de uso `GPU Core` indisponivel, o Pulse usa a maior leitura valida dos motores D3D do Windows (3D, computacao, copia ou video), sem soma-los. Esse criterio segue a [representacao geral do Gerenciador de Tarefas](https://devblogs.microsoft.com/directx/gpus-in-the-task-manager/). Um zero informado continua sendo zero; sensores ausentes continuam indisponiveis. Temperatura, potencia e ventoinha dependem da biblioteca de sensores e do driver e podem continuar ausentes mesmo quando o uso D3D esta disponivel.
+
 ## Alertas discretos e jogos
 
 O Pulse continua lendo os sensores durante os jogos. Ao dar Alt+Tab voce pode consultar os indicadores e o painel normalmente. Nao encerra nem pausa automaticamente em tela cheia.

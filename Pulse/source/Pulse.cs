@@ -5,6 +5,7 @@ using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Collections.Generic;
 using System.Text;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -12,8 +13,8 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using LibreHardwareMonitor.Hardware;
 
-[assembly: System.Reflection.AssemblyVersion("1.1.3.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.1.3.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.4.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.1.4.0")]
 
 namespace PulseApp {
  sealed class Preferences {
@@ -170,6 +171,21 @@ namespace PulseApp {
   public bool Driver;
  }
  sealed class Sensors : IDisposable {
+  internal struct LoadSample {
+   public string Name; public float? Value;
+   public LoadSample(string name,float? value) { Name=name; Value=value; }
+  }
+  internal static float? GpuUsage(IEnumerable<LoadSample> samples) {
+   float? core=null, busiest=null;
+   foreach(var s in samples) {
+    if(!s.Value.HasValue || float.IsNaN(s.Value.Value) || float.IsInfinity(s.Value.Value) || s.Value<0 || s.Value>100) continue;
+    if(string.Equals(s.Name,"GPU Core",StringComparison.OrdinalIgnoreCase)) core=s.Value;
+    else if(s.Name!=null && s.Name.StartsWith("D3D ",StringComparison.OrdinalIgnoreCase)) busiest=busiest.HasValue?Math.Max(busiest.Value,s.Value.Value):s.Value;
+   }
+   // Windows reports overall GPU activity as the busiest engine, not a sum.
+   // Keep genuine 0% readings and leave unavailable data unknown.
+   return core??busiest;
+  }
   Computer computer; long prevIdle, prevKernel, prevUser; bool baseline;
   public Sensors() {
    try {
@@ -203,7 +219,8 @@ namespace PulseApp {
      }
      if(h.HardwareType==HardwareType.GpuAmd || h.HardwareType==HardwareType.GpuNvidia || h.HardwareType==HardwareType.GpuIntel) {
       r.GpuName=h.Name; r.GpuTemp=Temperature(Value(h,SensorType.Temperature,"GPU Core"));
-      r.Hotspot=Temperature(Value(h,SensorType.Temperature,"GPU Hot Spot")); r.GpuLoad=Value(h,SensorType.Load,"GPU Core");
+      r.Hotspot=Temperature(Value(h,SensorType.Temperature,"GPU Hot Spot"));
+      r.GpuLoad=GpuUsage(h.Sensors.Where(s=>s.SensorType==SensorType.Load).Select(s=>new LoadSample(s.Name,s.Value)));
       r.GpuPower=Value(h,SensorType.Power,"GPU Package"); r.Fan=Value(h,SensorType.Fan,"GPU Fan");
       // SmallData is MiB in LibreHardwareMonitor; the panel displays GiB.
       r.VramUsed=(Value(h,SensorType.SmallData,"GPU Memory Used") ?? Value(h,SensorType.SmallData,"D3D Dedicated Memory Used"))/1024f;
